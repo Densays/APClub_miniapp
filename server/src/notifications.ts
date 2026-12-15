@@ -66,8 +66,9 @@ export const EVENT_DEFS: EventDef[] = [
     defaultTemplate: '🎥 Сегодня Эфир в клубе в {time} МСК. Не пропусти разбор!' },
   { id: 'birthday', title: 'День рождения', dow: null, defaultHour: 9,
     defaultTemplate: '🎂 Сегодня день рождения у резидента APClub {name}! Поздравим 🎉' },
+  // План недели: шаблон в <pre> — в Telegram копируется одним нажатием; резидент публикует его в ветке «Отчёты».
   { id: 'weekplan', title: 'План недели', dow: 1, defaultHour: 9,
-    defaultTemplate: '📝 Новая неделя началась — поставь цели и план на неделю.' },
+    defaultTemplate: "📝 <b>Понедельник — план на неделю</b>\n\nСильная неделя начинается с цели. Скопируй шаблон ниже (нажми на него — он скопируется), заполни и опубликуй в <a href=\"https://t.me/c/2437297030/2\">ветке «Отчёты»</a> чата клуба. В воскресенье сверим план с итогами.\n\n<pre>#планнедели {date}\n🎯 Цель в деньгах: +___ $ за неделю\n📈 Ориентир: ___ % к депозиту, ___ сделок\n🔥 Главный фокус недели: ___\n🧩 Связки и биржи: ___\n📚 Что прокачиваю: ___\n⚠️ Что мешало на прошлой неделе и как исправлю: ___\n🤝 Нужна помощь клуба: ___</pre>" },
   { id: 'weeksum', title: 'Итоги недели', dow: 0, defaultHour: 20,
     defaultTemplate: '✅ Воскресенье — подведи итоги недели и отметь прогресс.' },
 ]
@@ -224,7 +225,7 @@ export async function updateConfig(input: unknown): Promise<NotifConfig> {
       next.events[d.id] = {
         enabled: typeof e.enabled === 'boolean' ? e.enabled : cur.events[d.id].enabled,
         template: typeof e.template === 'string' && e.template.trim()
-          ? e.template.slice(0, 500) : cur.events[d.id].template,
+          ? e.template.slice(0, 1500) : cur.events[d.id].template, // 1500: шаблоны с блоком <pre> (лимит подписи к фото в Telegram — 1024)
         sendHour: clampHour(e.sendHour, cur.events[d.id].sendHour),
         image,
       }
