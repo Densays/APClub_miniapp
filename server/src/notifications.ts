@@ -68,7 +68,7 @@ export const EVENT_DEFS: EventDef[] = [
     defaultTemplate: '🎂 Сегодня день рождения у резидента APClub {name}! Поздравим 🎉' },
   // План недели: шаблон в <pre> — в Telegram копируется одним нажатием; резидент публикует его в ветке «Отчёты».
   { id: 'weekplan', title: 'План недели', dow: 1, defaultHour: 9,
-    defaultTemplate: "📝 <b>Понедельник — план на неделю</b>\n\nСильная неделя начинается с цели. Скопируй шаблон ниже (нажми на него — он скопируется), заполни и опубликуй в <a href=\"https://t.me/c/2437297030/2\">ветке «Отчёты»</a> чата клуба. В воскресенье сверим план с итогами.\n\n<pre>#планнедели {date}\n🎯 Цель в деньгах: +___ $ за неделю\n📈 Ориентир: ___ % к депозиту, ___ сделок\n🔥 Главный фокус недели: ___\n🧩 Связки и биржи: ___\n📚 Что прокачиваю: ___\n⚠️ Что мешало на прошлой неделе и как исправлю: ___\n🤝 Нужна помощь клуба: ___</pre>" },
+    defaultTemplate: "📝 <b>Понедельник — план на неделю</b>\n\nСильная неделя начинается с цели. Скопируй шаблон ниже (нажми на него — он скопируется), заполни и опубликуй в <a href=\"https://t.me/c/2437297030/2\">ветке «Отчёты»</a> чата клуба. В воскресенье сверим план с итогами.\n\n<pre>#планнедели_{week}\n🎯 Цель в деньгах: +___ $ за неделю\n📈 Ориентир: ___ % к депозиту, ___ сделок\n🔥 Главный фокус недели: ___\n📚 Что прокачиваю: ___\n⚠️ Что мешало на прошлой неделе и как исправлю: ___\n🤝 Нужна помощь клуба: ___</pre>" },
   { id: 'weeksum', title: 'Итоги недели', dow: 0, defaultHour: 20,
     defaultTemplate: '✅ Воскресенье — подведи итоги недели и отметь прогресс.' },
 ]
@@ -106,8 +106,18 @@ function birthdayMap(recs: Profile[]): Record<string, string[]> {
   return map
 }
 
-function renderTemplate(tpl: string, vars: { name?: string; time?: string; date?: string }): string {
+// Номер недели по ISO (пн–вс) для даты YYYY-MM-DD: {week} в шаблонах → #планнедели_1, _2…
+export function isoWeek(dateKey: string): number {
+  const d = new Date(`${dateKey}T00:00:00Z`)
+  const day = d.getUTCDay() || 7
+  d.setUTCDate(d.getUTCDate() + 4 - day)
+  const y0 = Date.UTC(d.getUTCFullYear(), 0, 1)
+  return Math.ceil(((d.getTime() - y0) / 86400000 + 1) / 7)
+}
+
+function renderTemplate(tpl: string, vars: { name?: string; time?: string; date?: string; week?: number }): string {
   return tpl
+    .replace(/\{week\}/g, vars.week ? String(vars.week) : '')
     .replace(/\{name\}/g, vars.name ?? '')
     .replace(/\{time\}/g, vars.time ?? '')
     .replace(/\{date\}/g, vars.date ?? '')
@@ -296,6 +306,7 @@ export async function upcoming(days = 7): Promise<Occurrence[]> {
           name: names.join(', '),
           time: def.time ?? '',
           date: `${String(p.day).padStart(2, '0')}.${String(p.mo + 1).padStart(2, '0')}`,
+          week: isoWeek(dateKey),
         }),
         hasImage: Boolean(ec.image),
         recipients: recs.length,
@@ -416,6 +427,7 @@ function buildMessage(def: EventDef, dateKey: string, tpl: string, recs: Profile
     name: names.join(', '),
     time: def.time ?? '',
     date: `${dateKey.slice(8, 10)}.${dateKey.slice(5, 7)}`,
+    week: isoWeek(dateKey),
   })
 }
 
