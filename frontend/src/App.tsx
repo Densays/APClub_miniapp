@@ -41,7 +41,9 @@ export default function App() {
         // Срок доступа истёк → приложение закрыто (админы заходят всегда).
         if (registered && !access.active && !isAdmin) { setExpiredAt(access.until); setGate('expired'); return }
         // Уже зарегистрирован, но анкета не заполнена (старые резиденты) — один раз дозаполнить.
-        const surveyDone = Boolean(profile.birthDate && profile.winrate && profile.capital && profile.income3m && profile.role)
+        // Анкета обязательна для всех: пустые поля → онбординг-дозаполнение при каждом входе, пока не заполнит.
+        const surveyDone = Boolean(profile.firstName && profile.lastName && profile.birthDate && profile.city && profile.experience
+          && profile.directions && profile.winrate && profile.capital && profile.income3m && profile.role)
         setGate(!registered ? 'register' : surveyDone ? 'ready' : 'complete')
       })
       .catch(() => setGate('ready')) // при сбое не запираем вход

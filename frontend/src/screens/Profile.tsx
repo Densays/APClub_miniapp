@@ -6,7 +6,7 @@ import { getCurrentUser } from '../tgUser'
 import { getMyProfile, supportLink } from '../api'
 import type { ProfileData, Unlock, Access } from '../api'
 import SurveyCard from '../components/SurveyCard'
-import { levelEmoji, levelLabel } from '../levels'
+import { levelEmoji, levelLabel, startLabel } from '../levels'
 import { useCatalog } from '../catalog'
 
 function SearchIcon() {
@@ -114,7 +114,7 @@ export default function Profile({
           <div className="pf-user-info">
             <div className="pf-user-name">{name}</div>
             <div className="pf-user-meta">
-              <span className="pf-badge">{unlock.current > 0 ? levelLabel(unlock.current, levelNames[unlock.current - 1]) : '⏳ Первый месяц'}</span>
+              <span className="pf-badge">{unlock.current > 0 ? levelLabel(unlock.current, levelNames[unlock.current - 1]) : startLabel(unlock.activatedAt)}</span>
               {access?.until && <span className="pf-until">до {new Date(access.until).toLocaleDateString('ru-RU')}</span>}
             </div>
           </div>

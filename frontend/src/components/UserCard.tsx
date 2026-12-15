@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import './UserCard.css'
 import { useCatalog } from '../catalog'
-import { levelLabel } from '../levels'
+import { levelLabel, startLabel } from '../levels'
 import { getCurrentUser } from '../tgUser'
 import { getMyProfile } from '../api'
 import type { ProfileData, Unlock, Access } from '../api'
@@ -29,7 +29,7 @@ export default function UserCard({ onClick }: { onClick?: () => void }) {
   // Статус растёт с месяцами в клубе: 1 мес — «Зритель», 2 — «Новичок», 3 — «Практик» и т. д.
   // (названия из каталога уровней, месяц считается от даты начала доступа + ручная правка админа).
   const cur = unlock?.current ?? 0
-  const status = cur > 0 ? levelLabel(cur, catalog.levels[cur - 1]) : '⏳ Первый месяц'
+  const status = cur > 0 ? levelLabel(cur, catalog.levels[cur - 1]) : startLabel(unlock?.activatedAt)
 
   return (
     <button className="user-card card" onClick={onClick}>

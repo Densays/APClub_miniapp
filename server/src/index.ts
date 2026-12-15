@@ -409,21 +409,29 @@ const TOTAL_LEVELS = 12
 
 // Сколько полных календарных месяцев прошло между двумя датами.
 function monthsBetween(fromMs: number, toMs: number): number {
-  const from = new Date(fromMs)
-  const to = new Date(toMs)
-  let m = (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth())
-  if (to.getDate() < from.getDate()) m--
+  // Календарь МСК (UTC+3) независимо от часового пояса сервера: иначе старт 1 января МСК
+  // (= 31 декабря 21:00 UTC) «привязывался» бы к 31-му числу и ломал счёт в коротких месяцах.
+  const MSK = 3 * 3600 * 1000
+  const from = new Date(fromMs + MSK)
+  const to = new Date(toMs + MSK)
+  let m = (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + (to.getUTCMonth() - from.getUTCMonth())
+  if (to.getUTCDate() < from.getUTCDate()) m--
   return Math.max(0, m)
 }
 
-// Прогресс идёт АВТОМАТИЧЕСКИ с момента активации (elapsed месяцев) + ручная
-// корректировка админа (bonusMonths, ±). Итог ограничен 0..12.
+// Старт отсчёта статусов для всего клуба: 1 января 2027 (МСК) — у всех это первый месяц.
+// Новые резиденты после этой даты стартуют с первого входа. Дальше админ доначисляет вручную (bonusMonths).
+const CLUB_START_MS = Date.UTC(2026, 11, 31, 21, 0, 0) // 2027-01-01 00:00 МСК
+
+// Статус = номер текущего месяца в клубе: идёт 1-й месяц → уровень 1 («Зритель»), 2-й → «Новичок»…
+// Плюс ручная корректировка админа (bonusMonths, ±). До даты старта уровень 0 (+ bonus). Итог 0..12.
 function computeUnlock(profile: Profile, total: number = TOTAL_LEVELS) {
   const cap = Math.max(1, total)
-  const activatedAt = profile.activatedAt ?? Date.now()
+  const activatedAt = Math.max(profile.activatedAt ?? Date.now(), CLUB_START_MS)
   const bonus = profile.bonusMonths ?? 0
-  const elapsed = monthsBetween(activatedAt, Date.now())
-  const current = Math.max(0, Math.min(elapsed + bonus, cap))
+  const started = Date.now() >= activatedAt
+  const elapsed = started ? monthsBetween(activatedAt, Date.now()) : 0
+  const current = Math.max(0, Math.min((started ? elapsed + 1 : 0) + bonus, cap))
   return { current, total: cap, activatedAt, bonusMonths: bonus, elapsedMonths: elapsed }
 }
 
@@ -536,7 +544,7 @@ app.get('/api/profile/me', ah(async (req, res) => {
   // (глазами резидента) не должно молча активировать того, кто ещё не входил сам.
   const isPreview = getInitData(req).startsWith('preview:')
   if (!stored?.activatedAt && !isPreview) {
-    stored = await store.upsert(String(user.id), { activatedAt: Date.now() })
+    stored = await store.upsert(String(user.id), { activatedAt: Math.max(Date.now(), CLUB_START_MS) })
   }
   const profile = withDefaults(user, stored)
   const total = (await getLevels()).length
@@ -1111,10 +1119,11 @@ app.put('/api/admin/profile/:id', ah(async (req, res) => {
   const total = (await getLevels()).length
   if (typeof body?.setMonth === 'number') {
     const existing = await store.get(String(req.params.id))
-    const activatedAt = patch.activatedAt ?? existing?.activatedAt ?? Date.now()
-    const elapsed = monthsBetween(activatedAt, Date.now())
+    const activatedAt = Math.max(patch.activatedAt ?? existing?.activatedAt ?? Date.now(), CLUB_START_MS)
+    const started = Date.now() >= activatedAt
+    const base = started ? monthsBetween(activatedAt, Date.now()) + 1 : 0 // как в computeUnlock
     const target = Math.max(0, Math.min(total, Math.floor(body.setMonth as number)))
-    patch.bonusMonths = Math.max(-24, Math.min(24, target - elapsed))
+    patch.bonusMonths = Math.max(-24, Math.min(24, target - base))
   }
   const saved = await store.upsert(String(req.params.id), patch)
   res.json({ ok: true, profile: saved, unlock: computeUnlock(saved, total), access: computeAccess(saved) })

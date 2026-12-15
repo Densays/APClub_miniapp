@@ -7,3 +7,9 @@ export const levelEmoji = (month: number): string => LEVEL_EMOJI[Math.max(0, Mat
 
 // «👀 Зритель» — подпись статуса для карточек и бейджей.
 export const levelLabel = (month: number, name?: string): string => `${levelEmoji(month)} ${name ?? `${month} мес`}`
+
+// Подпись, пока отсчёт статусов не начался (уровень 0): «⏳ Старт 1 января».
+export const startLabel = (activatedAt?: number | null): string => {
+  if (!activatedAt || activatedAt <= Date.now()) return '⏳ Первый месяц'
+  return `⏳ Старт ${new Date(activatedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}`
+}
