@@ -33,12 +33,16 @@ export default function Home({
           </button>
         </div>
 
+        <div className="home-cols">
+        <div className="home-col">
         <UserCard onClick={onOpenProfile} />
 
         <MyNumbers />
 
         <Arbix onClick={() => openLink(LINKS.arbix)} />
+        </div>
 
+        <div className="home-col">
         <Calendar date={new Date()} />
 
         <div className="home-meeting-row">
@@ -51,6 +55,8 @@ export default function Home({
         </button>
 
         <Tiles />
+        </div>
+        </div>
 
         <Community onChat={() => openLink(LINKS.chat)} />
       </div>

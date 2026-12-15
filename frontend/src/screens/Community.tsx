@@ -69,6 +69,7 @@ export default function Community({ onOpenMember, onOpenLeaderboard }: { onOpenM
 
             <div className="cm-hint">Сверху — резиденты с большим числом достижений: у них больше опыта, к ним можно обратиться с вопросом.</div>
 
+            <div className="cm-grid">
             {[...members]
               .sort((a, b) => badgeItems(b, catalog.achievements).length - badgeItems(a, catalog.achievements).length
                 || `${a.firstName ?? ''}`.localeCompare(`${b.firstName ?? ''}`))
@@ -94,6 +95,7 @@ export default function Community({ onOpenMember, onOpenLeaderboard }: { onOpenM
                 </button>
               )
             })}
+            </div>
           </>
         )}
 

@@ -106,6 +106,8 @@ export default function Profile({
           <button className="pf-search" aria-label="Поиск"><SearchIcon /></button>
         </div>
 
+        <div className="pf-cols">
+        <div className="pf-col">
         {/* Карточка пользователя — имя и аватар из Telegram */}
         <div className="pf-user">
           <div className="pf-user-avatar">
@@ -137,6 +139,9 @@ export default function Profile({
         )}
 
         <SurveyCard p={profile} />
+        </div>
+
+        <div className="pf-col">
 
         {/* Прогресс разблокировки */}
         <div className="pf-progress">
@@ -203,6 +208,8 @@ export default function Profile({
         )}
 
         <button className="pf-subscribe" onClick={openSupport}>Продлить подписку</button>
+        </div>
+        </div>
       </div>
     </div>
   )

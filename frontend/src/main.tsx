@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { init, miniApp } from '@telegram-apps/sdk-react'
 import App from './App.tsx'
 import './theme.css'
+import './desktop.css'
 
 // Инициализация Telegram Mini App SDK.
 // Безопасно работает и вне Telegram (для локальной разработки в браузере).

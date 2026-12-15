@@ -81,6 +81,8 @@ export default function Showcase({ onBack, onOpenReview }: { onBack?: () => void
           ))}
         </div>
 
+        <div className="sc-cols">
+        <div className="sc-col">
         <div className="sc-card">
           <div className="sc-card-title">Твоя позиция</div>
           {me && me.total > 0 ? (
@@ -123,6 +125,9 @@ export default function Showcase({ onBack, onOpenReview }: { onBack?: () => void
           </div>
         )}
 
+        </div>
+
+        <div className="sc-col">
         <div className="sc-card">
           <div className="sc-card-title">Топ-10 месяца</div>
           {r.top.length === 0 && <div className="sc-me-none">Рейтинг только начался — первые баллы ещё впереди.</div>}
@@ -158,6 +163,8 @@ export default function Showcase({ onBack, onOpenReview }: { onBack?: () => void
               {openRule === i && <div className="sc-rule-b">{x.x}</div>}
             </div>
           ))}
+        </div>
+        </div>
         </div>
       </div>
     </div>
