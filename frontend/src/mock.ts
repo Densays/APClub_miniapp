@@ -65,6 +65,21 @@ export const LINKS = {
   efirRoom: 'https://us06web.zoom.us/j/86599061251?pwd=Kzhkb7XaYgcsbNLZbU8wlodETJRu1H.1',
 }
 
+// «Правила клуба»: единый HTML-документ (public/pravila-apclub.html). В Telegram — нативное окно
+// скачивания (WebApp.downloadFile, Bot API 8.0+); в старых клиентах и в браузере — обычная загрузка/открытие.
+export const RULES_URL = '/pravila-apclub.html'
+export const RULES_FILE = 'Правила AP Crypto Club.html'
+export function downloadRules() {
+  const url = new URL(RULES_URL, window.location.origin).href
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const tg = (window as any)?.Telegram?.WebApp
+  if (tg?.downloadFile && tg?.isVersionAtLeast?.('8.0')) {
+    try { tg.downloadFile({ url, file_name: RULES_FILE }); return } catch { /* ниже — запасной путь */ }
+  }
+  if (tg?.openLink) { tg.openLink(url); return }
+  const a = document.createElement('a'); a.href = url; a.download = RULES_FILE; document.body.appendChild(a); a.click(); a.remove()
+}
+
 // Открыть внешнюю ссылку (в Telegram — через нативный API, иначе новая вкладка).
 export function openLink(url: string) {
   if (!url) return

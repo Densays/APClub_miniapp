@@ -8,7 +8,7 @@ import Tiles from '../components/Tiles'
 import Community from '../components/Community'
 import Arbix from '../components/Arbix'
 import MyNumbers from '../components/MyNumbers'
-import { getNextMeetingInfo, LINKS, openLink } from '../mock'
+import { getNextMeetingInfo, LINKS, openLink, downloadRules } from '../mock'
 
 export default function Home({
   onOpenProfile,
@@ -27,6 +27,10 @@ export default function Home({
       <div className="home-body">
         <div className="home-top-row">
           <img className="home-logo" src="/logo.png" alt="AP Crypto Club" />
+          <button className="onboarding-btn" onClick={downloadRules} aria-label="Скачать правила клуба">
+            <span className="onboarding-icon">📜</span>
+            <span>ПРАВИЛА</span>
+          </button>
         </div>
 
         <UserCard onClick={onOpenProfile} />
