@@ -106,13 +106,12 @@ function birthdayMap(recs: Profile[]): Record<string, string[]> {
   return map
 }
 
-// Номер недели по ISO (пн–вс) для даты YYYY-MM-DD: {week} в шаблонах → #планнедели_1, _2…
+// Номер недели года, отсчёт с 1 января: 1–7 янв = неделя 1, 8–14 = неделя 2 и т. д.
+// {week} в шаблонах → #планнедели_1, _2… (каждый год счёт начинается заново).
 export function isoWeek(dateKey: string): number {
-  const d = new Date(`${dateKey}T00:00:00Z`)
-  const day = d.getUTCDay() || 7
-  d.setUTCDate(d.getUTCDate() + 4 - day)
-  const y0 = Date.UTC(d.getUTCFullYear(), 0, 1)
-  return Math.ceil(((d.getTime() - y0) / 86400000 + 1) / 7)
+  const d = Date.UTC(+dateKey.slice(0, 4), +dateKey.slice(5, 7) - 1, +dateKey.slice(8, 10))
+  const doy = Math.round((d - Date.UTC(+dateKey.slice(0, 4), 0, 1)) / 86400000) // 0 = 1 января
+  return Math.floor(doy / 7) + 1
 }
 
 function renderTemplate(tpl: string, vars: { name?: string; time?: string; date?: string; week?: number }): string {
