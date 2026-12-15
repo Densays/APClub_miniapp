@@ -318,7 +318,7 @@ export type RatingParts = { help: number; reports: number; activity: number }
 export type RatingTop = { rank: number; name: string; avatar: string; total: number; parts: RatingParts; isMe: boolean }
 export type Rating = {
   month: string; title: string; daysLeft: number; participants: number
-  points: { flood: { thanks: number; reaction: number }; links: { thanks: number; reaction: number }; calls: { thanks: number; reaction: number }; report: number; activity: number }
+  points: { flood: { thanks: number; reaction: number }; links: { thanks: number; reaction: number }; calls: { thanks: number; reaction: number }; report: number; activity: number; efir?: number }
   limits: { pairPerDay: number; receiverDayCap: number; giversPerMessage: number; activityDayCap: number; activityMinLen: number; reportMinScreens: number; reportMaxDeals: number }
   reactions: string[]
   prizes: RatingPrize[]

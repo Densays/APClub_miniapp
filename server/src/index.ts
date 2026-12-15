@@ -487,7 +487,7 @@ function nextEfirDateKey(now = Date.now()): string {
   const d = new Date(now + EFIR_MSK_OFFSET)
   const dow = d.getUTCDay() // Чт = 4
   let addDays = (4 - dow + 7) % 7
-  if (addDays === 0 && d.getUTCHours() >= 19) addDays = 7 // сегодняшний эфир уже прошёл
+  if (addDays === 0 && d.getUTCHours() >= 21) addDays = 7 // сегодняшний эфир закончился (идёт ~2 ч — вход в процессе засчитываем на сегодня)
   const target = new Date(d.getTime() + addDays * DAY_MS)
   return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, '0')}-${String(target.getUTCDate()).padStart(2, '0')}`
 }
@@ -985,7 +985,14 @@ app.post('/api/efir/register', ah(async (req, res) => {
   regs[dateKey] = { name, username: user.username, ts: Date.now() }
   await store.upsert(meId, { efirRegs: regs })
   sendEfirRegistrationAlert(name, user.username, dateKey, EFIR_TIME).catch(() => {})
-  res.json({ ok: true, dateKey })
+  // Участие в эфире = регистрация + переход в Zoom (форма сразу открывает комнату) во время эфира:
+  // в день эфира с 18:30 до 21:00 МСК. Ранняя регистрация баллов не даёт — нужно зайти в эфир.
+  const msk = new Date(Date.now() + EFIR_MSK_OFFSET)
+  const todayKey = msk.toISOString().slice(0, 10)
+  const mins = msk.getUTCHours() * 60 + msk.getUTCMinutes()
+  let efirPoints = 0
+  if (todayKey === dateKey && mins >= 18 * 60 + 30 && mins < 21 * 60) efirPoints = await rating.recordEfir(meId, dateKey).catch(() => 0)
+  res.json({ ok: true, dateKey, efirPoints })
 }))
 
 // Список зарегистрировавшихся на эфир (админ). ?date=YYYY-MM-DD — по умолчанию

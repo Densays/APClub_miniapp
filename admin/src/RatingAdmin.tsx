@@ -7,7 +7,7 @@ import {
 const dateStr = (ms?: number) => (ms ? new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')
 const monthNow = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 7)
 const shift = (m: string, n: number) => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo - 1 + n, 1)).toISOString().slice(0, 7) }
-const KIND: Record<TopicKind, string> = { flood: 'Флудилка', links: 'Обсуждение связок', calls: 'Коллы', off: 'Не учитывать' }
+const KIND: Record<TopicKind, string> = { flood: 'Общий чат', links: 'Обсуждение связок', calls: 'Коллы', off: 'Не учитывать' }
 
 // Раздел «Таблица лидеров» = репутационный рейтинг месяца по инструкции клуба:
 // баллы получает тот, кому помогли (спасибо / реакции), плюс отчёты и участие.
@@ -137,6 +137,7 @@ export default function RatingAdmin() {
             <div className="row">
               <div><label>За сделку в отчёте</label><input className="input num" type="number" step="0.5" min={0} value={P.report} onChange={(e) => upd((c) => ({ ...c, points: { ...c.points, report: Number(e.target.value) } }))} /></div>
               <div><label>За сообщение (участие)</label><input className="input num" type="number" step="0.05" min={0} value={P.activity} onChange={(e) => upd((c) => ({ ...c, points: { ...c.points, activity: Number(e.target.value) } }))} /></div>
+              <div><label>За участие в эфире</label><input className="input num" type="number" step="0.5" min={0} value={P.efir ?? 3} onChange={(e) => upd((c) => ({ ...c, points: { ...c.points, efir: Number(e.target.value) } }))} /></div>
               <div><label>Наград от 1 человека в день</label><input className="input num" type="number" min={1} value={cfg.limits.pairPerDay} onChange={(e) => upd((c) => ({ ...c, limits: { ...c.limits, pairPerDay: Number(e.target.value) } }))} /></div>
               <div><label>Потолок пользы в день</label><input className="input num" type="number" min={1} value={cfg.limits.receiverDayCap} onChange={(e) => upd((c) => ({ ...c, limits: { ...c.limits, receiverDayCap: Number(e.target.value) } }))} /></div>
             </div>

@@ -574,7 +574,7 @@ export async function replaceTjConnectionCredentials(id: string, credentials: Re
 export type RatingPrize = { place: 1 | 2 | 3; title: string; clubMonths: number; arbixMonths: number }
 export type TopicKind = 'flood' | 'links' | 'calls' | 'off'
 export type RatingConfig = {
-  points: { flood: { thanks: number; reaction: number }; links: { thanks: number; reaction: number }; calls: { thanks: number; reaction: number }; report: number; activity: number }
+  points: { flood: { thanks: number; reaction: number }; links: { thanks: number; reaction: number }; calls: { thanks: number; reaction: number }; report: number; activity: number; efir: number }
   limits: Record<string, number>
   positiveReactions: string[]
   topics: Record<string, { name?: string; kind: TopicKind }>

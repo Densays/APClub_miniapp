@@ -11,5 +11,5 @@ export const levelLabel = (month: number, name?: string): string => `${levelEmoj
 // Подпись, пока отсчёт статусов не начался (уровень 0): «⏳ Старт 1 января».
 export const startLabel = (activatedAt?: number | null): string => {
   if (!activatedAt || activatedAt <= Date.now()) return '⏳ Первый месяц'
-  return `⏳ Старт ${new Date(activatedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}`
+  return `⏳ Старт ${new Date(activatedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' })}`
 }

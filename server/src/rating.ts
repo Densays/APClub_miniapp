@@ -40,7 +40,8 @@ export type RatingConfig = {
     links: { thanks: number; reaction: number }
     calls: { thanks: number; reaction: number }
     report: number // за засчитанную сделку из разбора
-    activity: number // за содержательное своё сообщение (не во флудилке)
+    activity: number // за содержательное своё сообщение (не в общем чате)
+    efir: number // за участие в эфире: регистрация + вход в Zoom из приложения во время эфира
   }
   limits: {
     pairPerDay: number // сколько раз в день один человек может «наградить» другого
@@ -66,6 +67,7 @@ export const DEFAULT_RATING_CONFIG: RatingConfig = {
     calls: { thanks: 5, reaction: 5 },
     report: 5,
     activity: 0.1,
+    efir: 3,
   },
   limits: {
     pairPerDay: 3, receiverDayCap: 60, giversPerMessage: 15,
@@ -75,9 +77,9 @@ export const DEFAULT_RATING_CONFIG: RatingConfig = {
   positiveReactions: DEFAULT_REACTIONS,
   topics: {},
   prizes: [
-    { place: 1, title: '1 месяц Arbix + 1 месяц клуба в подарок', clubMonths: 1, arbixMonths: 1 },
-    { place: 2, title: '1 месяц клуба в подарок', clubMonths: 1, arbixMonths: 0 },
-    { place: 3, title: '1 месяц Arbix в подарок', clubMonths: 0, arbixMonths: 1 },
+    { place: 1, title: '1 месяц клуба + 1 месяц Arbix Scanner в подарок', clubMonths: 1, arbixMonths: 1 },
+    { place: 2, title: 'Скидка 50 % на месяц клуба и месяц Arbix Scanner', clubMonths: 0, arbixMonths: 0 },
+    { place: 3, title: 'Скидка 25 % на месяц клуба', clubMonths: 0, arbixMonths: 0 },
   ],
 }
 
@@ -91,6 +93,7 @@ export async function loadRatingConfig(): Promise<RatingConfig> {
     points: {
       flood: { ...d.points.flood, ...(rp?.flood ?? {}) }, links: { ...d.points.links, ...(rp?.links ?? {}) }, calls: { ...d.points.calls, ...(rp?.calls ?? {}) },
       report: typeof rp?.report === 'number' ? rp.report : d.points.report, activity: typeof rp?.activity === 'number' ? rp.activity : d.points.activity,
+      efir: typeof rp?.efir === 'number' ? rp.efir : d.points.efir,
     },
     limits: { ...d.limits, ...(row?.limits ?? {}) },
     positiveReactions: Array.isArray(row?.positiveReactions) && row!.positiveReactions.length ? row!.positiveReactions : d.positiveReactions,
@@ -112,7 +115,7 @@ export async function saveRatingConfig(input: unknown): Promise<RatingConfig> {
   const next: RatingConfig = {
     points: o.points ? {
       flood: pair(o.points.flood, cur.points.flood), links: pair(o.points.links, cur.points.links), calls: pair(o.points.calls, cur.points.calls),
-      report: n(o.points.report, cur.points.report, 0, 100), activity: n(o.points.activity, cur.points.activity, 0, 10),
+      report: n(o.points.report, cur.points.report, 0, 100), activity: n(o.points.activity, cur.points.activity, 0, 10), efir: n(o.points.efir, cur.points.efir, 0, 100),
     } : cur.points,
     limits: o.limits ? Object.fromEntries(Object.entries(cur.limits).map(([k, v]) => [k, n((o.limits as Record<string, unknown>)[k], v, 0, 10_000)])) as RatingConfig['limits'] : cur.limits,
     positiveReactions: Array.isArray(o.positiveReactions) ? o.positiveReactions.filter((x) => typeof x === 'string' && x.length <= 8).slice(0, 60) : cur.positiveReactions,
@@ -135,7 +138,7 @@ function guessKind(name: string | undefined): TopicKind {
   return 'flood'
 }
 const kindOf = (cfg: RatingConfig, topic: string): TopicKind => cfg.topics[topic]?.kind ?? (topic === 'general' ? 'flood' : guessKind(cfg.topics[topic]?.name))
-const KIND_LABEL: Record<TopicKind, string> = { flood: 'флудилка', links: 'обсуждение связок', calls: 'коллы', off: 'не учитывается' }
+const KIND_LABEL: Record<TopicKind, string> = { flood: 'общий чат', links: 'обсуждение связок', calls: 'коллы', off: 'не учитывается' }
 
 // ── Telegram-типы (минимум, что нужно) ───────────────────────────────────────
 type TgUser = { id: number; is_bot?: boolean; username?: string }
@@ -399,6 +402,8 @@ export async function awardMonth(month: string): Promise<MonthResult | null> {
       else w.note = 'Доступ бессрочный — месяц клуба не добавлялся'
     }
     if (w.prize.arbixMonths > 0) patch.grants = [...(p.grants ?? []), `Arbix · ${w.prize.arbixMonths} мес (итоги ${monthTitle(month)})`]
+    // Скидки не начисляются автоматически — фиксируем приз в «ручных доступах», применяет поддержка при оплате.
+    if (!w.prize.clubMonths && !w.prize.arbixMonths && w.prize.title) patch.grants = [...(p.grants ?? []), `${w.prize.title} (итоги ${monthTitle(month)})`]
     if (Object.keys(patch).length) await store.upsert(w.userId, patch)
   }
   const next = { ...res, winners: res.winners, awardedAt: Date.now() }
@@ -429,4 +434,12 @@ export async function ratingTick(now = Date.now()): Promise<{ finalized: string 
   if (!(await ratingStore.listMonth(prev)).length) return { finalized: null }
   await finalizeMonth(prev)
   return { finalized: prev }
+}
+
+// Участие в эфире: один раз за эфир (id события уникален по дате).
+export async function recordEfir(userId: string, dateKey: string, now = Date.now()): Promise<number> {
+  const cfg = await loadRatingConfig()
+  if (!(cfg.points.efir > 0)) return 0
+  const ok = await ratingStore.addEvent({ id: `efir:${dateKey}:${userId}`, month: monthKey(now), userId, kind: 'activity', pts: cfg.points.efir, reason: `участие в эфире ${dateKey.split('-').reverse().join('.')}`, at: now })
+  return ok ? cfg.points.efir : 0
 }
