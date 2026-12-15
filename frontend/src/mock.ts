@@ -51,8 +51,7 @@ export const profileMenu = [
 ]
 
 // Ссылка на аккаунт поддержки (личка) для кнопки «Продлить подписку».
-// TODO: вписать реальную ссылку t.me/... перед финальной проверкой.
-export const SUPPORT_URL: string = ''
+export const SUPPORT_URL: string = 'https://t.me/Podderjka_AP'
 
 // Внешние ссылки карточек
 export const LINKS = {

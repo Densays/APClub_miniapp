@@ -97,13 +97,13 @@ export type Unlock = { current: number; total: number; activatedAt?: number | nu
 export type Access = { until: number | null; active: boolean }
 
 // Ссылка на поддержку (для «Продлить доступ»): приходит с сервера из env SUPPORT_LINK.
-export let supportLink = ''
+export let supportLink = 'https://t.me/Podderjka_AP' // по умолчанию — поддержка AP; env SUPPORT_LINK на сервере переопределяет
 
 export async function getMyProfile(): Promise<{ profile: ProfileData; unlock: Unlock; isAdmin: boolean; registered: boolean; access: Access }> {
   const r = await fetch(`${API_BASE}/api/profile/me`, { headers: authHeaders() })
   if (!r.ok) throw new Error(`profile load failed: ${r.status}`)
   const data = await r.json()
-  if (typeof data.supportLink === 'string') supportLink = data.supportLink
+  if (typeof data.supportLink === 'string' && data.supportLink) supportLink = data.supportLink
   return {
     profile: data.profile as ProfileData,
     unlock: (data.unlock as Unlock) ?? { current: 0, total: 12 },
