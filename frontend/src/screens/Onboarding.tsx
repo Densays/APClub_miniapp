@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import './Onboarding.css'
-import { checkEmail, registerProfile, type ProfileData } from '../api'
+import { checkEmail, registerProfile, saveMyProfile, type ProfileData } from '../api'
 import { getCurrentUser } from '../tgUser'
 import { LINKS, openLink } from '../mock'
 import {
@@ -62,10 +62,14 @@ function Toggle({ label, hint, on, onChange }: { label: string; hint: string; on
 
 // Онбординг-гейт: пошаговый опрос. Все вопросы обязательны. В конце — карточка профиля
 // (фото из Telegram + ответы), заявка в чат клуба и вход в приложение.
-export default function Onboarding({ initial, onDone }: {
+// mode='complete' — уже зарегистрированный резидент дозаполняет анкету: без шага почты и без заявки в чат.
+export default function Onboarding({ initial, onDone, mode = 'register' }: {
   initial: ProfileData | null
   onDone: (profile: ProfileData) => void
+  mode?: 'register' | 'complete'
 }) {
+  const completing = mode === 'complete'
+  const FIRST = completing ? 2 : 1 // первый шаг формы
   const tg = getCurrentUser()
   const [step, setStep] = useState(0)
   const [firstName, setFirstName] = useState(initial?.firstName || tg.firstName || '')
@@ -121,6 +125,19 @@ export default function Onboarding({ initial, onDone }: {
 
   async function finish() {
     setBusy(true)
+    if (completing) {
+      try {
+        const profile = await saveMyProfile({
+          firstName: firstName.trim(), lastName: lastName.trim(), avatar: avatar || undefined,
+          city: city.trim(), birthDate, experience, directions,
+          income3m: String(INCOME_STEPS[i3]), income6m: String(INCOME_STEPS[i6]), income12m: String(INCOME_STEPS[i12]),
+          capital: String(CAPITAL_STEPS[cap]), avgResult: `${PCT_STEPS[pct]}%`, winrate: String(WIN_STEPS[win]),
+          role, offer: roleObj?.text ?? '', showProfile, allowMessages,
+        })
+        setSaved(profile); setStep(DONE_STEP)
+      } catch { setErr('Не удалось сохранить. Попробуй ещё раз') } finally { setBusy(false) }
+      return
+    }
     try {
       const { profile, chatLink } = await registerProfile({
         firstName: firstName.trim(), lastName: lastName.trim(), email: email.trim(),
@@ -140,7 +157,9 @@ export default function Onboarding({ initial, onDone }: {
     } finally { setBusy(false) }
   }
 
-  const progress = step === 0 ? 0 : Math.min(step, LAST_FORM_STEP) / LAST_FORM_STEP
+  const totalSteps = LAST_FORM_STEP - FIRST + 1
+  const stepNo = step - FIRST + 1
+  const progress = step === 0 ? 0 : Math.min(stepNo, totalSteps) / totalSteps
   const username = saved?.username || tg.username
 
   return (
@@ -148,18 +167,18 @@ export default function Onboarding({ initial, onDone }: {
       <div className="ob-body">
         {step > 0 && step < DONE_STEP && (
           <div className="ob-top">
-            <button className="ob-back" onClick={() => { setErr(''); setStep(step - 1) }} aria-label="Назад">‹</button>
+            <button className="ob-back" onClick={() => { setErr(''); setStep(step === FIRST ? 0 : step - 1) }} aria-label="Назад">‹</button>
             <div className="ob-bar"><i style={{ width: `${progress * 100}%` }} /></div>
-            <span className="ob-count">{step}/{LAST_FORM_STEP}</span>
+            <span className="ob-count">{stepNo}/{totalSteps}</span>
           </div>
         )}
 
         {step === 0 && (
           <div className="ob-step ob-center">
             <img className="ob-logo" src="/logo.png" alt="AP Crypto Club" />
-            <h1 className="ob-title">Добро пожаловать</h1>
-            <p className="ob-sub">Ответь на несколько вопросов. Это займёт пару минут. Мы соберём твой профиль резидента, откроем чат сообщества и доступ к приложению.</p>
-            <button className="ob-btn ob-start" onClick={() => setStep(1)}>Начать</button>
+            <h1 className="ob-title">{completing ? 'Дополни анкету резидента' : 'Добро пожаловать'}</h1>
+            <p className="ob-sub">{completing ? 'В клубе обновилась анкета резидента. Ответь на несколько вопросов — это займёт пару минут. Твои цифры и цели появятся на главной, а клуб поздравит тебя с днём рождения.' : 'Ответь на несколько вопросов. Это займёт пару минут. Мы соберём твой профиль резидента, откроем чат сообщества и доступ к приложению.'}</p>
+            <button className="ob-btn ob-start" onClick={() => setStep(FIRST)}>Начать</button>
           </div>
         )}
 
@@ -286,8 +305,9 @@ export default function Onboarding({ initial, onDone }: {
             <button className="ob-btn" disabled={busy} onClick={step === 0 ? () => setStep(1) : next}>
               {step === 0 ? 'Начать' : step === LAST_FORM_STEP ? (busy ? 'Создаём профиль…' : 'Создать профиль') : busy ? 'Проверяем…' : 'Далее'}
             </button>
-          ) : saved && (
-            <button className="ob-btn" onClick={() => { openLink(chatLink || LINKS.chat); setTimeout(() => onDone(saved), 400) }}>💬 Подать заявку в чат клуба</button>
+          ) : saved && (completing
+            ? <button className="ob-btn" onClick={() => onDone(saved)}>Открыть приложение</button>
+            : <button className="ob-btn" onClick={() => { openLink(chatLink || LINKS.chat); setTimeout(() => onDone(saved), 400) }}>💬 Подать заявку в чат клуба</button>
           )}
         </div>
       </div>

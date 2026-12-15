@@ -25,7 +25,7 @@ export default function App() {
   const [memberBack, setMemberBack] = useState<Screen>('community')
 
   // Гейт входа: 'loading' → проверяем регистрацию и срок доступа; 'expired' → доступ закончился; 'register' → онбординг (опрос по шагам); 'ready' → приложение.
-  const [gate, setGate] = useState<'loading' | 'register' | 'expired' | 'ready'>('loading')
+  const [gate, setGate] = useState<'loading' | 'register' | 'complete' | 'expired' | 'ready'>('loading')
   const [expiredAt, setExpiredAt] = useState<number | null>(null)
   const [initProfile, setInitProfile] = useState<ProfileData | null>(null)
 
@@ -40,7 +40,9 @@ export default function App() {
         setInitProfile(profile)
         // Срок доступа истёк → приложение закрыто (админы заходят всегда).
         if (registered && !access.active && !isAdmin) { setExpiredAt(access.until); setGate('expired'); return }
-        setGate(registered ? 'ready' : 'register')
+        // Уже зарегистрирован, но анкета не заполнена (старые резиденты) — один раз дозаполнить.
+        const surveyDone = Boolean(profile.birthDate && profile.winrate && profile.capital && profile.income3m && profile.role)
+        setGate(!registered ? 'register' : surveyDone ? 'ready' : 'complete')
       })
       .catch(() => setGate('ready')) // при сбое не запираем вход
   }, [])
@@ -114,6 +116,9 @@ export default function App() {
   }
   if (gate === 'expired') {
     return <Expired until={expiredAt} />
+  }
+  if (gate === 'complete') {
+    return <Onboarding mode="complete" initial={initProfile} onDone={() => setGate('ready')} />
   }
   if (gate === 'register') {
     return <Onboarding initial={initProfile} onDone={() => setGate('ready')} />
