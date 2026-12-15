@@ -158,3 +158,6 @@
 .ob-level i.on { background: var(--gold); }
 
 .ob-date { color-scheme: dark; min-height: 48px; }
+
+/* Приветствие: «Начать» сразу под текстом, а не прибита к низу экрана */
+.ob-start { margin-top: 6px; max-width: 340px; }

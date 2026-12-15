@@ -159,6 +159,7 @@ export default function Onboarding({ initial, onDone }: {
             <img className="ob-logo" src="/logo.png" alt="AP Crypto Club" />
             <h1 className="ob-title">Добро пожаловать</h1>
             <p className="ob-sub">Ответь на несколько вопросов. Это займёт пару минут. Мы соберём твой профиль резидента, откроем чат сообщества и доступ к приложению.</p>
+            <button className="ob-btn ob-start" onClick={() => setStep(1)}>Начать</button>
           </div>
         )}
 
@@ -281,7 +282,7 @@ export default function Onboarding({ initial, onDone }: {
         {err && <div className="ob-err">{err}</div>}
 
         <div className="ob-foot">
-          {step < DONE_STEP ? (
+          {step === 0 ? null : step < DONE_STEP ? (
             <button className="ob-btn" disabled={busy} onClick={step === 0 ? () => setStep(1) : next}>
               {step === 0 ? 'Начать' : step === LAST_FORM_STEP ? (busy ? 'Создаём профиль…' : 'Создать профиль') : busy ? 'Проверяем…' : 'Далее'}
             </button>
