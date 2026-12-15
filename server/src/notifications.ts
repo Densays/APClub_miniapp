@@ -532,7 +532,7 @@ export async function sendChannelPost(id: string, opts: { force?: boolean } = {}
   const key = `chan:${id}:${dateKey}`
   if (cfg.sent[key] && !opts.force) return { ok: true, posted: false, alreadySent: true }
   const p = mskParts(Date.now())
-  const text = renderTemplate(post.template, { date: `${String(p.day).padStart(2, '0')}.${String(p.mo + 1).padStart(2, '0')}` })
+  const text = renderTemplate(post.template, { date: `${String(p.day).padStart(2, '0')}.${String(p.mo + 1).padStart(2, '0')}`, week: isoWeek(dateKey) })
   const result = await publishChannelCustom(text, post.image, post.buttonText, post.buttonUrl)
   if (result.ok && result.posted) {
     cfg.sent[key] = Date.now()
