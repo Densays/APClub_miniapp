@@ -30,18 +30,18 @@ export const mockUnlock = { current: 0, total: 12 }
 
 export type LevelState = 'unlocked' | 'soon' | 'locked'
 export const mockLevels: { month: number; name: string; state: LevelState }[] = [
-  { month: 1, name: 'Зритель', state: 'soon' },
-  { month: 2, name: 'Новичок', state: 'locked' },
-  { month: 3, name: 'Практик', state: 'locked' },
-  { month: 4, name: 'Опытный', state: 'locked' },
-  { month: 5, name: 'Профи', state: 'locked' },
-  { month: 6, name: 'Эксперт', state: 'locked' },
-  { month: 7, name: 'Мастер', state: 'locked' },
-  { month: 8, name: 'Гуру', state: 'locked' },
-  { month: 9, name: 'Ветеран', state: 'locked' },
-  { month: 10, name: 'Наставник', state: 'locked' },
-  { month: 11, name: 'Амбассадор', state: 'locked' },
-  { month: 12, name: 'Легенда', state: 'locked' },
+  { month: 1, name: 'Практик', state: 'soon' },
+  { month: 2, name: 'Опытный практик', state: 'locked' },
+  { month: 3, name: 'Системный трейдер', state: 'locked' },
+  { month: 4, name: 'Арбитражник', state: 'locked' },
+  { month: 5, name: 'Аналитик связок', state: 'locked' },
+  { month: 6, name: 'Стратег', state: 'locked' },
+  { month: 7, name: 'Профи', state: 'locked' },
+  { month: 8, name: 'Наставник', state: 'locked' },
+  { month: 9, name: 'Эксперт клуба', state: 'locked' },
+  { month: 10, name: 'Мастер арбитража', state: 'locked' },
+  { month: 11, name: 'Амбассадор клуба', state: 'locked' },
+  { month: 12, name: 'Легенда клуба', state: 'locked' },
 ]
 
 // Пункты меню на экране профиля

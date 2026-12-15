@@ -26,7 +26,7 @@ export default function UserCard({ onClick }: { onClick?: () => void }) {
   const lastName = profile?.lastName || tg.lastName
   const avatar = profile?.avatar || tg.avatar
   const initials = `${firstName[0] ?? ''}${lastName[0] ?? ''}` || 'AP'
-  // Статус растёт с месяцами в клубе: 1 мес — «Зритель», 2 — «Новичок», 3 — «Практик» и т. д.
+  // Статус растёт с месяцами в клубе: 1 мес — «Практик», 2 — «Опытный практик», 3 — «Системный трейдер» и т. д.
   // (названия из каталога уровней, месяц считается от даты начала доступа + ручная правка админа).
   const cur = unlock?.current ?? 0
   const status = cur > 0 ? levelLabel(cur, catalog.levels[cur - 1]) : startLabel(unlock?.activatedAt)

@@ -423,7 +423,7 @@ function monthsBetween(fromMs: number, toMs: number): number {
 // Новые резиденты после этой даты стартуют с первого входа. Дальше админ доначисляет вручную (bonusMonths).
 const CLUB_START_MS = Date.UTC(2026, 11, 31, 21, 0, 0) // 2027-01-01 00:00 МСК
 
-// Статус = номер текущего месяца в клубе: идёт 1-й месяц → уровень 1 («Зритель»), 2-й → «Новичок»…
+// Статус = номер текущего месяца в клубе: идёт 1-й месяц → уровень 1 («Практик»), 2-й → «Опытный практик»…
 // Плюс ручная корректировка админа (bonusMonths, ±). До даты старта уровень 0 (+ bonus). Итог 0..12.
 function computeUnlock(profile: Profile, total: number = TOTAL_LEVELS) {
   const cap = Math.max(1, total)
