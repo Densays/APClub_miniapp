@@ -4,8 +4,7 @@ import Header from '../components/Header'
 import { getProfileById } from '../api'
 import type { ProfileData } from '../api'
 import { useAchievements } from '../catalog'
-import { starItems } from '../stars'
-import Stars from '../components/Stars'
+import { badgeItems } from '../stars'
 import Spinner from '../components/Spinner'
 
 function PinIcon() {
@@ -47,7 +46,7 @@ export default function MemberProfile({
   const initials = p ? `${p.firstName?.[0] ?? ''}${p.lastName?.[0] ?? ''}` || 'AP' : ''
   const socials = SOCIAL_LABELS.filter(({ key }) => p?.social?.[key])
   // Звёзды: полученные money-достижения + роли, доведённые до Тира 5.
-  const earnedList = starItems(p, CATALOG)
+  const earnedList = badgeItems(p, CATALOG)
   const earnedSet = new Set(earnedList.map((a) => a.id))
 
   return (
@@ -87,9 +86,7 @@ export default function MemberProfile({
             <div className="mp-section">
               <div className="mp-section-title">Достижения</div>
               <div className="mp-card mp-ach">
-                <div className="mp-ach-stars">
-                  <Stars filled={earnedList.length} total={CATALOG.length} size={16} />
-                </div>
+                <div className="mp-ach-stars">Получено {earnedList.length} из {CATALOG.length}</div>
                 {CATALOG.length > 0 ? (
                   <div className="mp-ach-grid">
                     {CATALOG.map((a) => {

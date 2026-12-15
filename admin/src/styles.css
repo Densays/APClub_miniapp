@@ -492,3 +492,9 @@ textarea.input { resize: vertical; }
   .tj-row-users, .tj-row-conn, .tj-row-conn-full, .tj-row-trades { grid-template-columns: 1fr 1fr; }
   .tj-row.th { display: none; }
 }
+
+/* Рейтинг месяца (Витрина клуба) */
+.rt-tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.rt-tbl th { text-align: left; color: var(--gray); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.rt-tbl td { padding: 9px 10px; border-bottom: 1px solid var(--line); }
+.rt-tbl tr:last-child td { border-bottom: none; }

@@ -4,6 +4,7 @@ import Header from '../components/Header'
 import { getCurrentUser } from '../tgUser'
 import { getMyProfile, saveMyProfile } from '../api'
 import type { ProfileData } from '../api'
+import SurveyEditor from '../components/SurveyEditor'
 
 function CameraIcon() {
   return (
@@ -206,6 +207,8 @@ export default function EditProfile({
           <span className="ep-label">Максимальный результат за месяц</span>
           <input autoComplete="off" className="ep-input" value={form.maxResult ?? ''} onChange={(e) => set('maxResult', e.target.value)} placeholder="напр. $6 000" />
         </label>
+
+        <SurveyEditor form={form} set={set} />
 
         {/* Соцсети */}
         <div className="ep-section-title">Мои соц. сети</div>

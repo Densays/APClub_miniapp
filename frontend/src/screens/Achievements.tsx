@@ -4,8 +4,7 @@ import Header from '../components/Header'
 import type { Achievement } from '../mock'
 import { getMyProfile, type ProfileData } from '../api'
 import { useAchievements } from '../catalog'
-import { computeStars, TIER_MAX } from '../stars'
-import Stars from '../components/Stars'
+import { badgeItems, TIER_MAX } from '../stars'
 
 export default function Achievements({ onBack }: { onBack?: () => void }) {
   const [profile, setProfile] = useState<ProfileData | null>(null)
@@ -23,7 +22,7 @@ export default function Achievements({ onBack }: { onBack?: () => void }) {
   const roleTiers = profile?.roleTiers ?? {}
   const money = achievements.filter((a) => a.group === 'money')
   const roles = achievements.filter((a) => a.group === 'role')
-  const starCount = computeStars(profile, achievements)
+  const have = badgeItems(profile, achievements).length
 
   // Money-достижение: бинарно получено/нет — каждое даёт звезду.
   const MoneyCard = ({ a }: { a: Achievement }) => {
@@ -42,7 +41,7 @@ export default function Achievements({ onBack }: { onBack?: () => void }) {
     const tier = earned.has(a.id) ? TIER_MAX : Math.max(0, Math.min(TIER_MAX, roleTiers[a.id] ?? 0))
     const maxed = tier >= TIER_MAX
     return (
-      <div className={`ach-card${maxed ? ' is-earned' : ''}`}>
+      <div className={`ach-card${tier > 0 ? ' is-earned' : ''}`}>
         <div className="ach-icon">{a.icon}</div>
         <div className="ach-title">{a.title}</div>
         <div className="ach-tier-bar">
@@ -50,7 +49,7 @@ export default function Achievements({ onBack }: { onBack?: () => void }) {
             <span key={i} className={`ach-tier-pip${i < tier ? ' on' : ''}`} />
           ))}
         </div>
-        <div className="ach-status">{maxed ? '★ Тир 5 · звезда' : `Тир ${tier}/${TIER_MAX}`}</div>
+        <div className="ach-status">{maxed ? 'Тир 5 · максимум' : tier > 0 ? `Тир ${tier}/${TIER_MAX}` : 'Не получено'}</div>
       </div>
     )
   }
@@ -65,9 +64,8 @@ export default function Achievements({ onBack }: { onBack?: () => void }) {
         <div className="ach-head">
           <div className="ach-head-title">Мои достижения</div>
         </div>
-        <div className="ach-head-stars">
-          <Stars filled={starCount} total={achievements.length} size={20} />
-        </div>
+        <div className="ach-head-stars">Получено {have} из {achievements.length}</div>
+        <div className="ach-hint">Достижения показывают твой опыт и вклад в клуб. Чем их больше, тем выше ты в списке Сообщества и тем чаще к тебе обращаются за советом.</div>
 
         <div className="ach-section-title">Базовые</div>
         <div className="ach-grid">
@@ -75,7 +73,7 @@ export default function Achievements({ onBack }: { onBack?: () => void }) {
         </div>
 
         <div className="ach-section-title">Роли</div>
-        <div className="ach-hint">Каждая роль — 5 тиров. Тир 5 добавляет звезду.</div>
+        <div className="ach-hint">Роль в клубе растёт по тирам: от 1 до 5.</div>
         <div className="ach-grid">
           {roles.map((a) => <RoleCard key={a.id} a={a} />)}
         </div>

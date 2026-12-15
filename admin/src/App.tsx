@@ -3,8 +3,7 @@ import { login, checkAuth, clearToken, getCatalog, type Catalog, type Achievemen
 import Sidebar, { NAV } from './Sidebar'
 import Dashboard from './Dashboard'
 import Members from './Members'
-import Leaders from './Leaders'
-import ShowcaseAdmin from './ShowcaseAdmin'
+import RatingAdmin from './RatingAdmin'
 import AchievementsAdmin from './AchievementsAdmin'
 import Notifications from './Notifications'
 import Allowlist from './Allowlist'
@@ -97,12 +96,11 @@ function Shell({ catalog, theme, onToggleTheme, onCatalogChange, onLevelsChange,
     switch (section) {
       case 'dashboard': return <Dashboard onOpenMember={openMember} onOpenSegment={openMembers} />
       case 'members': return <Members catalog={catalog} openId={openMemberId} onConsumedOpen={() => setOpenMemberId(null)} onLevelsChange={onLevelsChange} filter={membersFilter} onClearFilter={() => setMembersFilter('all')} />
-      case 'leaders': return <Leaders catalog={catalog} onOpenMember={openMember} />
       case 'allowlist': return <Allowlist onOpenMember={openMember} />
       case 'efir': return <EfirRegistrations />
       case 'pairs': return <Pairs />
       case 'networking': return <NetworkingAdmin />
-      case 'showcase': return <ShowcaseAdmin />
+      case 'showcase': return <RatingAdmin />
       case 'achievements': return <AchievementsAdmin only="money" onSaved={onCatalogChange} />
       case 'roles': return <AchievementsAdmin only="role" onSaved={onCatalogChange} />
       case 'notifications': return <Notifications />

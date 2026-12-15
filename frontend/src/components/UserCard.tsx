@@ -1,19 +1,23 @@
 import { useEffect, useState } from 'react'
 import './UserCard.css'
-import { mockUser } from '../mock'
+import { useCatalog } from '../catalog'
+import { levelLabel } from '../levels'
 import { getCurrentUser } from '../tgUser'
 import { getMyProfile } from '../api'
-import type { ProfileData } from '../api'
+import type { ProfileData, Unlock, Access } from '../api'
 
 export default function UserCard({ onClick }: { onClick?: () => void }) {
   const tg = getCurrentUser()
 
   // Сохранённый профиль (имя/аватар отражаются здесь после редактирования).
   const [profile, setProfile] = useState<ProfileData | null>(null)
+  const [unlock, setUnlock] = useState<Unlock | null>(null)
+  const [access, setAccess] = useState<Access | null>(null)
+  const catalog = useCatalog()
   useEffect(() => {
     let alive = true
     getMyProfile()
-      .then(({ profile }) => { if (alive) setProfile(profile) })
+      .then(({ profile, unlock, access }) => { if (alive) { setProfile(profile); setUnlock(unlock); setAccess(access) } })
       .catch(() => { /* сервер недоступен — показываем Telegram/мок */ })
     return () => { alive = false }
   }, [])
@@ -22,6 +26,10 @@ export default function UserCard({ onClick }: { onClick?: () => void }) {
   const lastName = profile?.lastName || tg.lastName
   const avatar = profile?.avatar || tg.avatar
   const initials = `${firstName[0] ?? ''}${lastName[0] ?? ''}` || 'AP'
+  // Статус растёт с месяцами в клубе: 1 мес — «Зритель», 2 — «Новичок», 3 — «Практик» и т. д.
+  // (названия из каталога уровней, месяц считается от даты начала доступа + ручная правка админа).
+  const cur = unlock?.current ?? 0
+  const status = cur > 0 ? levelLabel(cur, catalog.levels[cur - 1]) : '⏳ Первый месяц'
 
   return (
     <button className="user-card card" onClick={onClick}>
@@ -31,8 +39,8 @@ export default function UserCard({ onClick }: { onClick?: () => void }) {
       <div className="uc-info">
         <div className="uc-name">{firstName} {lastName}</div>
         <div className="uc-meta">
-          <span className="uc-plan">{mockUser.plan}</span>
-          <span className="uc-dim">· до {mockUser.planUntil}</span>
+          <span className="uc-plan">{status}</span>
+          {access?.until && <span className="uc-dim">· до {new Date(access.until).toLocaleDateString('ru-RU')}</span>}
         </div>
       </div>
       <span className="uc-chevron">›</span>

@@ -41,6 +41,13 @@ export type Profile = {
   offer?: string // что может предложить
   avgResult?: string // средний результат за месяц
   maxResult?: string // максимальный результат за месяц
+  experience?: string // стаж в арбитраже (из онбординга)
+  income3m?: string // цель по доходу в месяц через 3 мес, USD (из онбординга)
+  income6m?: string // … через 6 мес
+  income12m?: string // … через 12 мес
+  capital?: string // капитал в работе, USD (из онбординга)
+  winrate?: string // винрейт текущих сделок, % (из онбординга)
+  role?: string // роль в клубе (из онбординга)
   // Устаревшие (оставлены для обратной совместимости, в форме больше не редактируются):
   strengths?: string
   weaknesses?: string
@@ -102,6 +109,13 @@ export const EDITABLE_FIELDS: (keyof Profile)[] = [
   'offer',
   'avgResult',
   'maxResult',
+  'experience',
+  'income3m',
+  'income6m',
+  'income12m',
+  'capital',
+  'winrate',
+  'role',
   'social',
   'allowMessages',
   'showProfile',

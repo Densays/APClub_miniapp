@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import './Buddy.css'
 import Header from '../components/Header'
-import Stars from '../components/Stars'
-import { starItems } from '../stars'
+import Badges from '../components/Badges'
 import { findBuddy, getBuddy, getProfiles } from '../api'
 import type { ProfileData } from '../api'
-import { useAchievements } from '../catalog'
 
 const STEPS = [
   { t: 'Найдите напарника', s: 'Используйте автоподбор' },
@@ -37,8 +35,9 @@ function BuddyIcon() {
   )
 }
 
+// Вкладка «Нетворкинг» = только рулетка бадди: напарник на месяц, один раз, взаимная пара.
 export default function Buddy({ onBack, onOpenMember }: { onBack?: () => void; onOpenMember?: (id: string) => void }) {
-  const CATALOG = useAchievements()
+  const [waiting, setWaiting] = useState(false)
   const [phase, setPhase] = useState<'intro' | 'searching' | 'result'>('intro')
   const [buddy, setBuddy] = useState<ProfileData | null>(null)
   const [pool, setPool] = useState<ProfileData[]>([])
@@ -70,6 +69,7 @@ export default function Buddy({ onBack, onOpenMember }: { onBack?: () => void; o
       try {
         const r = await findBuddy()
         setBuddy(r.buddy)
+        setWaiting(Boolean(r.waiting))
       } catch {
         setBuddy(null)
       }
@@ -90,13 +90,11 @@ export default function Buddy({ onBack, onOpenMember }: { onBack?: () => void; o
 
   const spinItem = pool.length ? pool[tick % pool.length] : null
   const orbit = pool.slice(0, 8)
-  const earned = starItems(buddy, CATALOG)
 
   return (
     <div className="buddy">
-      <Header title="БАДДИ" onBack={onBack} />
+      <Header title="Нетворкинг" onBack={onBack} />
       <div className="bd-body">
-        <button className="bd-back" onClick={onBack}>‹ Назад</button>
 
         <h1 className="bd-title">БАДДИ</h1>
         <p className="bd-subtitle">Напарник для совместной работы и развития внутри комьюнити</p>
@@ -155,7 +153,7 @@ export default function Buddy({ onBack, onOpenMember }: { onBack?: () => void; o
                 <div className="bd-result-name">{nameOf(buddy)}</div>
                 {buddy.occupation && <div className="bd-result-occ">{buddy.occupation}</div>}
                 {buddy.about && <div className="bd-result-about">{buddy.about}</div>}
-                <div className="bd-result-stars"><Stars filled={earned.length} total={CATALOG.length} size={14} /></div>
+                <div className="bd-result-stars"><Badges profile={buddy} max={6} size="md" /></div>
                 <div className="bd-result-actions">
                   <button className="bd-write" onClick={openContact} disabled={!contactHref(buddy)}>✍️ Написать</button>
                   <button className="bd-open" onClick={() => buddy.userId && onOpenMember?.(buddy.userId)}>Профиль</button>
@@ -163,7 +161,7 @@ export default function Buddy({ onBack, onOpenMember }: { onBack?: () => void; o
                 <div className="bd-note">Выбор бадди — один раз в месяц. Следующий подбор откроется в следующем месяце.</div>
               </div>
             ) : (
-              <div className="bd-empty">Пока некого предложить — в клубе слишком мало участников с профилем. Загляни позже.</div>
+              <div className="bd-empty">{waiting ? 'Все резиденты уже разбиты на пары. Ты в очереди: следующий свободный резидент станет твоим бадди — он появится здесь.' : 'Пока некого предложить — в клубе слишком мало участников с профилем. Загляни позже.'}</div>
             )
           )}
         </div>

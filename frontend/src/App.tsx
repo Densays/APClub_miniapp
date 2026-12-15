@@ -1,22 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { recordLaunch, getMyProfile, type ProfileData } from './api'
-import Register from './screens/Register'
+import Onboarding from './screens/Onboarding'
+import Expired from './screens/Expired'
 import Home from './screens/Home'
 import Profile from './screens/Profile'
 import EditProfile from './screens/EditProfile'
 import Community from './screens/Community'
 import MemberProfile from './screens/MemberProfile'
 import Achievements from './screens/Achievements'
-import Leaderboard from './screens/Leaderboard'
 import Buddy from './screens/Buddy'
-import Networking from './screens/Networking'
 import Showcase from './screens/Showcase'
 import Admin from './screens/Admin'
 import ArbixJournal from './screens/ArbixJournal'
+import Review from './screens/Review'
 import BottomNav from './components/BottomNav'
 import Spinner from './components/Spinner'
 
-type Screen = 'home' | 'profile' | 'edit' | 'community' | 'member' | 'achievements' | 'leaderboard' | 'buddy' | 'networking' | 'showcase' | 'admin' | 'arbix-journal'
+type Screen = 'home' | 'profile' | 'edit' | 'community' | 'member' | 'achievements' | 'networking' | 'showcase' | 'admin' | 'arbix-journal' | 'review'
 
 export default function App() {
   const [tab, setTab] = useState('home')
@@ -24,8 +24,9 @@ export default function App() {
   const [memberId, setMemberId] = useState<string | null>(null)
   const [memberBack, setMemberBack] = useState<Screen>('community')
 
-  // Гейт входа: 'loading' → проверяем регистрацию; 'register' → онбординг; 'ready' → приложение.
-  const [gate, setGate] = useState<'loading' | 'register' | 'ready'>('loading')
+  // Гейт входа: 'loading' → проверяем регистрацию и срок доступа; 'expired' → доступ закончился; 'register' → онбординг (опрос по шагам); 'ready' → приложение.
+  const [gate, setGate] = useState<'loading' | 'register' | 'expired' | 'ready'>('loading')
+  const [expiredAt, setExpiredAt] = useState<number | null>(null)
   const [initProfile, setInitProfile] = useState<ProfileData | null>(null)
 
   // Один запуск на загрузку приложения (guard от двойного вызова в StrictMode).
@@ -35,8 +36,10 @@ export default function App() {
     launched.current = true
     recordLaunch()
     getMyProfile()
-      .then(({ profile, registered }) => {
+      .then(({ profile, registered, access, isAdmin }) => {
         setInitProfile(profile)
+        // Срок доступа истёк → приложение закрыто (админы заходят всегда).
+        if (registered && !access.active && !isAdmin) { setExpiredAt(access.until); setGate('expired'); return }
         setGate(registered ? 'ready' : 'register')
       })
       .catch(() => setGate('ready')) // при сбое не запираем вход
@@ -60,27 +63,14 @@ export default function App() {
     if (screen === 'achievements') {
       return <Achievements onBack={() => setScreen('profile')} />
     }
-    if (screen === 'leaderboard') {
-      return (
-        <Leaderboard
-          onBack={() => setScreen('profile')}
-          onOpenMember={(id) => openMember(id, 'leaderboard')}
-        />
-      )
-    }
-    if (screen === 'buddy') {
-      return (
-        <Buddy
-          onBack={() => setScreen('home')}
-          onOpenMember={(id) => openMember(id, 'buddy')}
-        />
-      )
+    if (screen === 'review') {
+      return <Review onBack={() => setScreen('home')} />
     }
     if (screen === 'arbix-journal') {
       return <ArbixJournal onBack={() => setScreen('home')} />
     }
     if (screen === 'showcase') {
-      return <Showcase onBack={() => setScreen('profile')} />
+      return <Showcase onBack={() => setScreen(tab === 'community' ? 'community' : 'profile')} onOpenReview={() => setScreen('review')} />
     }
     if (screen === 'admin') {
       return <Admin onBack={() => setScreen('profile')} />
@@ -91,8 +81,7 @@ export default function App() {
           onBack={() => setScreen('home')}
           onEdit={() => setScreen('edit')}
           onOpenAchievements={() => setScreen('achievements')}
-          onOpenLeaderboard={() => setScreen('leaderboard')}
-          onOpenShowcase={() => setScreen('showcase')}
+          onOpenLeaderboard={() => setScreen('showcase')}
           onOpenAdmin={() => setScreen('admin')}
         />
       )
@@ -104,18 +93,18 @@ export default function App() {
       return (
         <Community
           onOpenMember={(id) => openMember(id, 'community')}
+          onOpenLeaderboard={() => setScreen('showcase')}
         />
       )
     }
     if (screen === 'networking') {
-      return <Networking onOpenMember={(id) => openMember(id, 'networking')} />
+      return <Buddy onBack={() => { setTab('home'); setScreen('home') }} onOpenMember={(id) => openMember(id, 'networking')} />
     }
     return (
       <Home
-        onOpenOnboarding={() => { window.location.href = '/onboarding.html' }}
         onOpenProfile={() => setScreen('profile')}
-        onOpenBuddy={() => setScreen('buddy')}
-        onOpenArbix={() => setScreen('arbix-journal')}
+        onOpenBuddy={() => { setTab('networking'); setScreen('networking') }}
+        onOpenReview={() => setScreen('review')}
       />
     )
   }
@@ -123,8 +112,11 @@ export default function App() {
   if (gate === 'loading') {
     return <Spinner full />
   }
+  if (gate === 'expired') {
+    return <Expired until={expiredAt} />
+  }
   if (gate === 'register') {
-    return <Register initial={initProfile} onDone={() => setGate('ready')} />
+    return <Onboarding initial={initProfile} onDone={() => setGate('ready')} />
   }
 
   return (

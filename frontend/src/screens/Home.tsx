@@ -7,19 +7,17 @@ import { BuddyButton } from '../components/Cards'
 import Tiles from '../components/Tiles'
 import Community from '../components/Community'
 import Arbix from '../components/Arbix'
-import ArbixStats from '../components/ArbixStats'
+import MyNumbers from '../components/MyNumbers'
 import { getNextMeetingInfo, LINKS, openLink } from '../mock'
 
 export default function Home({
-  onOpenOnboarding,
   onOpenProfile,
   onOpenBuddy,
-  onOpenArbix,
+  onOpenReview,
 }: {
-  onOpenOnboarding?: () => void
   onOpenProfile?: () => void
   onOpenBuddy?: () => void
-  onOpenArbix?: () => void
+  onOpenReview?: () => void
 }) {
   const nextMeeting = getNextMeetingInfo()
   return (
@@ -29,15 +27,13 @@ export default function Home({
       <div className="home-body">
         <div className="home-top-row">
           <img className="home-logo" src="/logo.png" alt="AP Crypto Club" />
-          <button className="onboarding-btn" onClick={onOpenOnboarding}>
-            <span className="onboarding-icon">🚀</span>
-            <span>ОНБОРДИНГ</span>
-          </button>
         </div>
 
         <UserCard onClick={onOpenProfile} />
 
-        <ArbixStats />
+        <MyNumbers />
+
+        <Arbix onClick={() => openLink(LINKS.arbix)} />
 
         <Calendar date={new Date()} />
 
@@ -46,15 +42,13 @@ export default function Home({
           <BuddyButton onClick={onOpenBuddy} />
         </div>
 
-        <button className="home-review-btn" onClick={() => openLink(LINKS.razbor)}>
+        <button className="home-review-btn" onClick={onOpenReview}>
           🎥 Подготовиться к разбору
         </button>
 
         <Tiles />
 
         <Community onChat={() => openLink(LINKS.chat)} />
-
-        <Arbix onClick={onOpenArbix} />
       </div>
     </div>
   )

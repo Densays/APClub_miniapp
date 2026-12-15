@@ -48,7 +48,6 @@ export const mockLevels: { month: number; name: string; state: LevelState }[] = 
 export const profileMenu = [
   'Достижения',
   'Таблица лидеров',
-  'Витрина клуба',
 ]
 
 // Ссылка на аккаунт поддержки (личка) для кнопки «Продлить подписку».

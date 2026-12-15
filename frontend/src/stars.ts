@@ -53,3 +53,12 @@ export function starItems<T extends StarCatalogItem>(profile: StarProfile | null
       : (tiers[item.id] ?? 0) >= TIER_MAX || earned.has(item.id),
   )
 }
+
+// Достижения («грейды»), которые у резидента ЕСТЬ: полученные базовые + роли с любым тиром.
+// Звёзды больше нигде не показываются — только сами значки достижений.
+export function badgeItems<T extends StarCatalogItem>(profile: StarProfile | null | undefined, catalog: T[]): T[] {
+  if (!profile) return []
+  const earned = new Set(profile.achievements ?? [])
+  const tiers = profile.roleTiers ?? {}
+  return catalog.filter((item) => earned.has(item.id) || (item.group === 'role' && (tiers[item.id] ?? 0) > 0))
+}

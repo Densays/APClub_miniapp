@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import './Profile.css'
 import Header from '../components/Header'
-import { mockUser, mockLevels, profileMenu, SUPPORT_URL } from '../mock'
+import { mockLevels, profileMenu, openLink } from '../mock'
 import { getCurrentUser } from '../tgUser'
-import { getMyProfile } from '../api'
-import type { ProfileData, Unlock } from '../api'
+import { getMyProfile, supportLink } from '../api'
+import type { ProfileData, Unlock, Access } from '../api'
+import SurveyCard from '../components/SurveyCard'
+import { levelEmoji, levelLabel } from '../levels'
 import { useCatalog } from '../catalog'
 
 function SearchIcon() {
@@ -35,52 +37,33 @@ function MailIcon() {
   )
 }
 
-function ClockIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
-  )
-}
-
-function CheckIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M5 12.5l4.5 4.5L19 7.5" />
-    </svg>
-  )
-}
-
 export default function Profile({
   onBack,
   onEdit,
   onOpenAchievements,
   onOpenLeaderboard,
-  onOpenShowcase,
   onOpenAdmin,
 }: {
   onBack?: () => void
   onEdit?: () => void
   onOpenAchievements?: () => void
   onOpenLeaderboard?: () => void
-  onOpenShowcase?: () => void
   onOpenAdmin?: () => void
 }) {
   // Имя и аватар — из Telegram (в браузере — мок).
   const tg = getCurrentUser()
-  const u = mockUser
-
   // Сохранённый профиль + прогресс разблокировки из общей базы.
   const [profile, setProfile] = useState<ProfileData | null>(null)
   const [unlock, setUnlock] = useState<Unlock>({ current: 0, total: 12 })
   const [isAdmin, setIsAdmin] = useState(false)
+  const [access, setAccess] = useState<Access | null>(null)
   useEffect(() => {
     let alive = true
     getMyProfile()
-      .then(({ profile, unlock, isAdmin }) => {
+      .then(({ profile, unlock, isAdmin, access }) => {
         if (!alive) return
         setProfile(profile)
+        setAccess(access)
         setUnlock(unlock)
         setIsAdmin(isAdmin)
       })
@@ -97,11 +80,7 @@ export default function Profile({
 
   // «Продлить подписку» → личка аккаунта поддержки (ссылка задаётся в SUPPORT_URL).
   function openSupport() {
-    if (!SUPPORT_URL) return
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const tg = (window as any)?.Telegram?.WebApp
-    if (tg?.openTelegramLink && SUPPORT_URL.includes('t.me')) tg.openTelegramLink(SUPPORT_URL)
-    else window.open(SUPPORT_URL, '_blank')
+    if (supportLink) openLink(supportLink)
   }
   // Статус уровня: открыт (<= current), скоро (следующий), закрыт (дальше).
   const levelState = (month: number): 'unlocked' | 'soon' | 'locked' =>
@@ -135,8 +114,8 @@ export default function Profile({
           <div className="pf-user-info">
             <div className="pf-user-name">{name}</div>
             <div className="pf-user-meta">
-              <span className="pf-badge">{u.plan}</span>
-              <span className="pf-until">до {u.planUntil}</span>
+              <span className="pf-badge">{unlock.current > 0 ? levelLabel(unlock.current, levelNames[unlock.current - 1]) : '⏳ Первый месяц'}</span>
+              {access?.until && <span className="pf-until">до {new Date(access.until).toLocaleDateString('ru-RU')}</span>}
             </div>
           </div>
           <button className="pf-edit" onClick={onEdit}>Редактировать</button>
@@ -156,6 +135,8 @@ export default function Profile({
             <div className="mp-result"><span>Максимум за месяц</span><b>{profile.maxResult}</b></div>
           </div>
         )}
+
+        <SurveyCard p={profile} />
 
         {/* Прогресс разблокировки */}
         <div className="pf-progress">
@@ -178,7 +159,8 @@ export default function Profile({
               <div className="pf-level-month">{month} месяц</div>
               <div className="pf-level-badge">{name}</div>
               <div className={`pf-level-circle${state === 'soon' ? ' is-active' : ''}${state === 'unlocked' ? ' is-done' : ''}`}>
-                {state === 'unlocked' ? <CheckIcon /> : <ClockIcon />}
+                <span className="pf-level-emoji">{levelEmoji(month)}</span>
+                {state === 'locked' && <span className="pf-level-lock">🔒</span>}
               </div>
               <div className={`pf-level-status${state === 'soon' ? ' is-soon' : ''}${state === 'unlocked' ? ' is-done' : ''}`}>
                 {state === 'unlocked' ? 'Открыто' : state === 'soon' ? 'Скоро появится' : 'Закрыто'}
@@ -203,8 +185,6 @@ export default function Profile({
                   ? onOpenAchievements
                   : m === 'Таблица лидеров'
                   ? onOpenLeaderboard
-                  : m === 'Витрина клуба'
-                  ? onOpenShowcase
                   : undefined
               }
             >

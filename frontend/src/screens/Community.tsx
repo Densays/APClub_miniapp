@@ -3,9 +3,11 @@ import './Community.css'
 import Header from '../components/Header'
 import { getProfiles } from '../api'
 import type { ProfileData } from '../api'
+import { levelLabel } from '../levels'
 import { useCatalog } from '../catalog'
-import { computeStars } from '../stars'
-import LeadersView from '../components/LeadersView'
+import RatingTop from '../components/RatingTop'
+import Badges from '../components/Badges'
+import { badgeItems } from '../stars'
 import Spinner from '../components/Spinner'
 
 function PinIcon() {
@@ -21,7 +23,7 @@ function initialsOf(p: ProfileData) {
   return `${p.firstName?.[0] ?? ''}${p.lastName?.[0] ?? ''}` || 'AP'
 }
 
-export default function Community({ onOpenMember }: { onOpenMember?: (id: string) => void }) {
+export default function Community({ onOpenMember, onOpenLeaderboard }: { onOpenMember?: (id: string) => void; onOpenLeaderboard?: () => void }) {
   const [members, setMembers] = useState<ProfileData[] | null>(null)
   const [error, setError] = useState(false)
   const [tab, setTab] = useState<'residents' | 'leaders'>('residents')
@@ -29,7 +31,7 @@ export default function Community({ onOpenMember }: { onOpenMember?: (id: string
   // Текущий статус в клубе = название уровня по прогрессу разблокировки.
   const statusOf = (m: ProfileData) => {
     const cur = m.unlock?.current ?? 0
-    return cur > 0 ? catalog.levels[cur - 1] : ''
+    return cur > 0 ? levelLabel(cur, catalog.levels[cur - 1]) : ''
   }
 
   useEffect(() => {
@@ -65,11 +67,15 @@ export default function Community({ onOpenMember }: { onOpenMember?: (id: string
               <div className="cm-empty">Пока никто не заполнил профиль. Будь первым — открой свой профиль и нажми «Редактировать».</div>
             )}
 
-            {members.map((m) => {
+            <div className="cm-hint">Сверху — резиденты с большим числом достижений: у них больше опыта, к ним можно обратиться с вопросом.</div>
+
+            {[...members]
+              .sort((a, b) => badgeItems(b, catalog.achievements).length - badgeItems(a, catalog.achievements).length
+                || `${a.firstName ?? ''}`.localeCompare(`${b.firstName ?? ''}`))
+              .map((m) => {
               const name = `${m.firstName ?? ''} ${m.lastName ?? ''}`.trim() || 'Участник'
               const subtitle = m.occupation || m.about || ''
               const status = statusOf(m)
-              const stars = computeStars(m, catalog.achievements)
               return (
                 <button key={m.userId} className="cm-card" onClick={() => m.userId && onOpenMember?.(m.userId)}>
                   <div className="cm-avatar">
@@ -79,7 +85,7 @@ export default function Community({ onOpenMember }: { onOpenMember?: (id: string
                     <div className="cm-name">{name}</div>
                     <div className="cm-meta">
                       {status && <span className="cm-status">{status}</span>}
-                      <span className="cm-stars">★ {stars}</span>
+                      <Badges profile={m} max={4} />
                     </div>
                     {subtitle && <div className="cm-sub">{subtitle}</div>}
                     {m.city && (<div className="cm-city"><PinIcon /> <span>{m.city}</span></div>)}
@@ -93,9 +99,7 @@ export default function Community({ onOpenMember }: { onOpenMember?: (id: string
 
         {/* ── Вкладка «Лидеры» (общий компонент, топ-10) ── */}
         {!error && members && tab === 'leaders' && (
-          members.length === 0
-            ? <div className="cm-empty">Пока нет участников с профилем.</div>
-            : <LeadersView members={members} limit={10} onOpenMember={onOpenMember} />
+          <RatingTop onOpenAll={onOpenLeaderboard} />
         )}
       </div>
     </div>

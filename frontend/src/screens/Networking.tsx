@@ -5,8 +5,9 @@ import {
   getCoffeeCandidates, coffeeSwipe, getCoffeeMatches, getCoffeePending, coffeePin,
   getCoffeeIncoming, coffeeConfirm, type ProfileData, type CoffeeQuota,
 } from '../api'
+import { levelLabel } from '../levels'
 import { useCatalog } from '../catalog'
-import { computeStars } from '../stars'
+import AchBadges from '../components/Badges'
 import Spinner from '../components/Spinner'
 
 type Pending = ProfileData & { pinned?: boolean }
@@ -62,9 +63,7 @@ export default function Networking({ onOpenMember }: { onOpenMember?: (id: strin
     if (view === 'pending' && pending === null) getCoffeePending().then((r) => { setPending(r.pending); setMaxPins(r.maxPins) }).catch(() => setPending([]))
   }, [view, pending])
 
-  const catAch = catalog.achievements
-  const starsOf = (p: ProfileData) => computeStars(p, catAch)
-  const statusOf = (p: ProfileData) => { const c = p.unlock?.current ?? 0; return c > 0 ? catalog.levels[c - 1] : '' }
+  const statusOf = (p: ProfileData) => { const c = p.unlock?.current ?? 0; return c > 0 ? levelLabel(c, catalog.levels[c - 1]) : '' }
   const current = cards && idx < cards.length ? cards[idx] : null
 
   function afterSwipe() {
@@ -125,7 +124,7 @@ export default function Networking({ onOpenMember }: { onOpenMember?: (id: strin
   const Badges = ({ p }: { p: ProfileData }) => (
     <div className="nw-badges">
       {statusOf(p) && <span className="nw-status">{statusOf(p)}</span>}
-      <span className="nw-stars">★ {starsOf(p)}</span>
+      <AchBadges profile={p} max={5} size="md" />
     </div>
   )
   const socialLinks = (p: ProfileData) => {

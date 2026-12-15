@@ -1,0 +1,5 @@
+.bdg { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.bdg i { font-style: normal; line-height: 1; }
+.bdg b { font-size: 0.72rem; color: var(--text-muted); font-weight: 600; margin-left: 2px; }
+.bdg-sm i { font-size: 0.9rem; }
+.bdg-md i { font-size: 1.15rem; }

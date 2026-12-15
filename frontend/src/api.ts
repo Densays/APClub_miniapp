@@ -19,6 +19,7 @@ export type ProfileData = {
   avatar?: string
   email?: string
   registeredAt?: number
+  activatedAt?: number
   city?: string
   birthDate?: string
   about?: string
@@ -31,6 +32,13 @@ export type ProfileData = {
   offer?: string
   avgResult?: string
   maxResult?: string
+  experience?: string
+  income3m?: string
+  income6m?: string
+  income12m?: string
+  capital?: string
+  winrate?: string
+  role?: string
   strengths?: string
   weaknesses?: string
   canHelp?: string
@@ -86,26 +94,43 @@ function authHeaders(): Record<string, string> {
 
 export type Unlock = { current: number; total: number; activatedAt?: number | null; bonusMonths?: number; elapsedMonths?: number }
 
-export async function getMyProfile(): Promise<{ profile: ProfileData; unlock: Unlock; isAdmin: boolean; registered: boolean }> {
+export type Access = { until: number | null; active: boolean }
+
+// Ссылка на поддержку (для «Продлить доступ»): приходит с сервера из env SUPPORT_LINK.
+export let supportLink = ''
+
+export async function getMyProfile(): Promise<{ profile: ProfileData; unlock: Unlock; isAdmin: boolean; registered: boolean; access: Access }> {
   const r = await fetch(`${API_BASE}/api/profile/me`, { headers: authHeaders() })
   if (!r.ok) throw new Error(`profile load failed: ${r.status}`)
   const data = await r.json()
+  if (typeof data.supportLink === 'string') supportLink = data.supportLink
   return {
     profile: data.profile as ProfileData,
     unlock: (data.unlock as Unlock) ?? { current: 0, total: 12 },
     isAdmin: Boolean(data.isAdmin),
     registered: Boolean(data.registered),
+    access: (data.access as Access) ?? { until: null, active: true },
   }
 }
 
-// Регистрация: первый онбординг (имя/фамилия/почта/аватар). Ставит registeredAt.
-export async function registerProfile(input: { firstName: string; lastName: string; email: string; avatar?: string }): Promise<ProfileData> {
+// Проверка почты на шаге онбординга (список допуска + занятость). Бросает код ошибки.
+export async function checkEmail(email: string): Promise<void> {
+  const r = await fetch(`${API_BASE}/api/profile/check-email`, {
+    method: 'POST', headers: authHeaders(), body: JSON.stringify({ email }),
+  })
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok || !data.ok) throw new Error(data.error || `check failed: ${r.status}`)
+}
+
+// Регистрация: итог онбординга (имя/фамилия/почта + ответы опроса). Ставит registeredAt
+// и возвращает персональную ссылку-заявку в чат клуба.
+export async function registerProfile(input: Partial<ProfileData> & { firstName: string; lastName: string; email: string }): Promise<{ profile: ProfileData; chatLink: string | null }> {
   const r = await fetch(`${API_BASE}/api/profile/register`, {
     method: 'POST', headers: authHeaders(), body: JSON.stringify(input),
   })
   const data = await r.json().catch(() => ({}))
   if (!r.ok || !data.ok) throw new Error(data.error || `register failed: ${r.status}`)
-  return data.profile as ProfileData
+  return { profile: data.profile as ProfileData, chatLink: (data.chatLink as string | null) ?? null }
 }
 
 export async function saveMyProfile(patch: Partial<ProfileData>): Promise<ProfileData> {
@@ -175,7 +200,7 @@ export async function coffeePin(targetId: string, pinned: boolean): Promise<{ ok
   return (await r.json().catch(() => ({ ok: false, error: 'network' }))) as { ok: boolean; error?: string; pins?: string[] }
 }
 
-export type BuddyResult = { buddy: ProfileData | null; month: string; chosen?: boolean; alreadyChosen?: boolean; empty?: boolean }
+export type BuddyResult = { buddy: ProfileData | null; month: string; chosen?: boolean; alreadyChosen?: boolean; empty?: boolean; waiting?: boolean }
 
 // Текущий бадди месяца (если уже выбран).
 export async function getBuddy(): Promise<BuddyResult> {
@@ -255,4 +280,56 @@ export async function saveShowcase(perks: Perk[]): Promise<Perk[]> {
   })
   if (!r.ok) throw new Error(`showcase save failed: ${r.status}`)
   return ((await r.json()).perks as Perk[]) ?? []
+}
+
+// ── Разборы сделок ──────────────────────────────────────────────────────────
+export type ReviewFile = { name: string; mime: string; data: string }
+export type ReviewDealPayload = {
+  strategy: string; pair: string; exchanges: string; datetime: string; volume: string; result: string; fees: string
+  howFound: string; analysis: string; entryExit: string; conclusions: string
+  images: Record<string, string>
+  files: ReviewFile[]
+}
+
+// Сохранить разбор в базе (передан id — перезаписывает свой прошлый). Бросает код ошибки.
+export async function saveReview(deals: ReviewDealPayload[], id?: string): Promise<{ id: string; sentAt: number | null }> {
+  const r = await fetch(`${API_BASE}/api/reviews`, {
+    method: 'POST', headers: authHeaders(), body: JSON.stringify({ id, deals }),
+  })
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok || !data.ok) throw new Error(data.error || `save failed: ${r.status}`)
+  return { id: data.id as string, sentAt: (data.sentAt as number | null) ?? null }
+}
+
+// Отправить сохранённый разбор в основной чат клуба.
+export class SendReviewError extends Error {
+  constructor(public code: string, public sentDeals = 0, public totalDeals = 0) { super(code) }
+}
+export async function sendReview(id: string): Promise<number> {
+  const r = await fetch(`${API_BASE}/api/reviews/${encodeURIComponent(id)}/send`, { method: 'POST', headers: authHeaders() })
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok || !data.ok) throw new SendReviewError(data.error || `send failed: ${r.status}`, data.sentDeals ?? 0, data.totalDeals ?? 0)
+  return data.sentAt as number
+}
+
+// ── Витрина клуба: рейтинг месяца ───────────────────────────────────────────
+export type RatingPrize = { place: 1 | 2 | 3; title: string; clubMonths: number; arbixMonths: number }
+export type RatingParts = { help: number; reports: number; activity: number }
+export type RatingTop = { rank: number; name: string; avatar: string; total: number; parts: RatingParts; isMe: boolean }
+export type Rating = {
+  month: string; title: string; daysLeft: number; participants: number
+  points: { flood: { thanks: number; reaction: number }; links: { thanks: number; reaction: number }; calls: { thanks: number; reaction: number }; report: number; activity: number }
+  limits: { pairPerDay: number; receiverDayCap: number; giversPerMessage: number; activityDayCap: number; activityMinLen: number; reportMinScreens: number; reportMaxDeals: number }
+  reactions: string[]
+  prizes: RatingPrize[]
+  top: RatingTop[]
+  me: { rank: number | null; total: number; parts: RatingParts; pct: RatingParts; stats: { thanks: number; reactions: number; deals: number }; eligible: boolean; toNext: number | null } | null
+  history: { pts: number; reason: string; kind: string; at: number }[]
+  last: { month: string; title: string; winners: { place: number; name: string; avatar: string; score: number; prize: string }[] }[]
+}
+export async function getRating(): Promise<Rating> {
+  const r = await fetch(`${API_BASE}/api/rating`, { headers: authHeaders() })
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok || !data.ok) throw new Error(data.error || `rating failed: ${r.status}`)
+  return data as Rating
 }

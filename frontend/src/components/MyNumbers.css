@@ -1,0 +1,38 @@
+.mynum {
+  display: grid;
+  grid-template-columns: 0.85fr 1.2fr 1.25fr;
+  width: 100%;
+  padding: 12px 6px;
+  color: var(--text);
+  cursor: pointer;
+  text-align: center;
+}
+.mynum-cell { padding: 0 6px; min-width: 0; }
+.mynum-cell + .mynum-cell { border-left: 1px solid var(--card-2); }
+.mynum-val { font-family: var(--font-display); font-weight: 800; font-size: 1rem; white-space: nowrap; }
+.mynum-unit { font-size: 0.62rem; font-weight: 600; color: var(--text-dim); margin-left: 2px; }
+.mynum-val.gold { color: var(--gold); }
+.mynum-label { white-space: nowrap; font-size: 0.68rem; color: var(--text-dim); margin-top: 4px; }
+
+.mynum { cursor: default; }
+.mynum-edit {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; margin: 4px auto 0;
+  padding: 4px 6px; background: none; border: none; font-family: inherit; color: var(--gold); cursor: pointer;
+}
+.mynum-edit svg { flex: none; }
+
+.mynum-overlay {
+  position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.6);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.mynum-sheet {
+  width: 100%; max-width: 480px; box-sizing: border-box; background: var(--bg-elev);
+  border-top: 1px solid var(--gold-border); border-radius: 22px 22px 0 0;
+  padding: 22px 22px calc(22px + env(safe-area-inset-bottom));
+}
+.mynum-sheet-title { font-size: 1.15rem; font-weight: 800; text-align: center; }
+.mynum-save { margin-top: 22px; }
+.mynum-cancel { width: 100%; margin-top: 8px; padding: 12px; background: none; border: none; color: var(--text-dim); font-family: inherit; font-size: 0.95rem; cursor: pointer; }
+
+.mynum { align-items: center; }
+.mynum-gauge { display: block; width: 62px; height: auto; margin: 0 auto 1px; }

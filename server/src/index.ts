@@ -6,6 +6,9 @@ import { validateInitData } from './initData.ts'
 import type { TelegramUser } from './initData.ts'
 import { store, sanitizePatch, sanitizeAdminPatch } from './store.ts'
 import type { Profile } from './store.ts'
+import { reviewStore, sanitizeReview } from './reviewStore.ts'
+import type { Review } from './reviewStore.ts'
+import * as rating from './rating.ts'
 import { ACHIEVEMENTS, LEVELS, DEFAULT_PERKS } from './content.ts'
 import type { Perk } from './content.ts'
 import {
@@ -21,7 +24,7 @@ import {
   EVENT_DEFS,
   type EventId,
 } from './notifications.ts'
-import { startBot, channelStatus, publishChannelEntry, publishChannelCustom, sendTestWithButton, handleUpdate, setWebhook, fetchUsername, sendNetworkingRequest, confirmNetworking, flushFollowups, sendEfirRegistrationAlert, sendClubApplication, sendFastMoneyApplication } from './bot.ts'
+import { startBot, channelStatus, publishChannelEntry, publishChannelCustom, sendTestWithButton, handleUpdate, setWebhook, fetchUsername, sendNetworkingRequest, confirmNetworking, flushFollowups, sendEfirRegistrationAlert, sendClubApplication, sendFastMoneyApplication, sendQuizLead, createClubInviteLink, sendReviewToChat, sendClubChatMessage } from './bot.ts'
 import { tjOverview, tjUsers, tjUserProfile, tjConnections, tjDeleteConnection, tjReplaceConnectionCredentials } from './tradejournal.ts'
 
 const app = express()
@@ -79,6 +82,7 @@ const CORS_ALLOW = [
 // cors({origin:true}) и парсер тела, чтобы не зависеть от allowlist ниже.
 // Защита: honeypot-поле + лимиты длины + rate-limit по IP.
 const applyCors = cors({ origin: true, methods: ['POST'] })
+const QUIZ_SHEET_URL = process.env.QUIZ_SHEET_URL || 'https://script.google.com/macros/s/AKfycbwRnCd8IMdXvJFIGN7xCNbUM9XflSrRD8o6fkHN3uQrqsIzb4eGlkea3P24ayUKoekF/exec'
 const applyHits = new Map<string, number[]>()
 app.options('/api/club-application', applyCors)
 app.post('/api/club-application', applyCors, express.json({ limit: '32kb' }), async (req, res) => {
@@ -109,6 +113,89 @@ app.post('/api/club-application', applyCors, express.json({ limit: '32kb' }), as
   const sent = await sendClubApplication(application)
   if (!sent) return res.status(500).json({ ok: false, error: 'Не настроен получатель заявок.' })
   res.json({ ok: true })
+})
+
+// ── Лид из квиза «Закулисье арбитража» (публичная форма) ──────────────────────
+// Квиз-приложение шлёт контакты вместе с полным списком ответов и зонами роста.
+// Защита та же, что у остальных лид-форм: honeypot, лимиты длины, rate-limit.
+app.options('/api/quiz-lead', applyCors)
+app.post('/api/quiz-lead', applyCors, express.json({ limit: '32kb' }), async (req, res) => {
+  const b = (req.body ?? {}) as Record<string, unknown>
+  if (typeof b.website === 'string' && b.website.trim()) return res.json({ ok: true })
+  const ip = ((req.headers['x-forwarded-for'] as string) || req.ip || '').split(',')[0].trim()
+  const now = Date.now()
+  const hits = (applyHits.get(ip) ?? []).filter((t) => now - t < 10 * 60_000)
+  if (hits.length >= 8) return res.status(429).json({ ok: false, error: 'Слишком много заявок. Попробуйте позже.' })
+
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+  const pairs = (v: unknown, max: number) =>
+    Array.isArray(v)
+      ? v.slice(0, max)
+          .map((x) => {
+            const o = (x ?? {}) as Record<string, unknown>
+            return { q: str(o.q, 300), a: str(o.a, 500) }
+          })
+          .filter((x) => x.q && x.a)
+      : []
+
+  const lead = {
+    name: str(b.name, 120),
+    telegram: str(b.telegram, 120),
+    phone: str(b.phone, 40),
+    email: str(b.email, 254),
+    profile: str(b.profile, 120),
+    source: str(b.source, 300),
+    kind: ['zoom-reg', 'zoom-full', 'zak-pay'].includes(str(b.kind, 20)) ? str(b.kind, 20) : '',
+    answers: pairs(b.answers, 20),
+    scores: Array.isArray(b.scores)
+      ? b.scores.slice(0, 10).map((x) => {
+          const o = (x ?? {}) as Record<string, unknown>
+          return { label: str(o.label, 60), value: Number(o.value) || 0 }
+        }).filter((x) => x.label)
+      : [],
+  }
+
+  // Имя плюс хотя бы один способ связи — иначе лид бесполезен
+  if (!lead.name || !(lead.telegram || lead.phone || lead.email)) {
+    return res.status(400).json({ ok: false, error: 'Укажите имя и контакт.' })
+  }
+
+  hits.push(now)
+  applyHits.set(ip, hits)
+  // Google-таблица заявок: пишем с сервера (контакты не попадают в адресную строку браузера и в логи по URL)
+  const sh = (b.sheet ?? null) as Record<string, unknown> | null
+  const sheetP = sh && typeof sh === 'object'
+    ? (async () => {
+        try {
+          const q = new URLSearchParams({ plan: str(sh.plan, 200), name: lead.name, telegram: lead.telegram, whatsapp: lead.phone, page: str(sh.page, 1500) })
+          const r = await fetch(QUIZ_SHEET_URL + '?' + q.toString(), { redirect: 'follow', signal: AbortSignal.timeout(8000) })
+          return r.ok
+        } catch { return false }
+      })()
+    : Promise.resolve(true)
+  const [sent, sheetOk] = await Promise.all([sendQuizLead(lead), sheetP])
+  if (!sent && !sheetOk) return res.status(500).json({ ok: false, error: 'Заявка не сохранилась. Попробуйте ещё раз.' })
+  res.json({ ok: true, chat: sent, sheet: sheetOk })
+})
+
+// ── Проверка промокода лендинга «Закулисье» ───────────────────────────────────
+// Коды и ссылки на оплату хранятся только здесь, в код страницы на Акселе не попадают.
+// Лимит попыток по IP — чтобы коды нельзя было перебрать.
+const PROMO_CODES: Record<string, { price: number; pay: string }> = {
+  AP27: { price: 149, pay: 'https://app.lava.top/ru/products/5d8e16d7-d85d-4bdb-8cba-6a6f23df5c4c' },
+}
+const promoHits = new Map<string, number[]>()
+app.options('/api/promo-check', applyCors)
+app.post('/api/promo-check', applyCors, express.json({ limit: '2kb' }), (req, res) => {
+  const ip = ((req.headers['x-forwarded-for'] as string) || req.ip || '').split(',')[0].trim()
+  const now = Date.now()
+  const hits = (promoHits.get(ip) ?? []).filter((t) => now - t < 10 * 60_000)
+  if (hits.length >= 20) return res.status(429).json({ ok: false, error: 'Слишком много попыток. Попробуйте позже.' })
+  hits.push(now)
+  promoHits.set(ip, hits)
+  const code = String((req.body ?? {}).code ?? '').toUpperCase().replace(/\s+/g, '').slice(0, 32)
+  const p = PROMO_CODES[code]
+  res.json(p ? { ok: true, valid: true, code, price: p.price, pay: p.pay } : { ok: true, valid: false })
 })
 
 // ── Анкета Fast Money (публичная форма с лендинга) ────────────────────────────
@@ -460,6 +547,7 @@ app.get('/api/profile/me', ah(async (req, res) => {
     unlock: computeUnlock(profile, total),
     access: computeAccess(profile),
     isAdmin: await userIsAdmin(user),
+    supportLink: (process.env.SUPPORT_LINK ?? '').trim(), // для кнопки «Продлить доступ»
   })
 }))
 
@@ -471,37 +559,195 @@ app.put('/api/profile/me', ah(async (req, res) => {
   res.json({ ok: true, profile: withDefaults(user, saved) })
 }))
 
-// Регистрация (гейт входа): первый онбординг в мини-аппе. Обязательны имя, фамилия,
-// корректная почта; аватар опционален (по умолчанию из Telegram). Ставим registeredAt.
+// Проверка почты на шаге онбординга (до заполнения остальных шагов): есть ли она в
+// списке допуска и не занята ли другим аккаунтом. Ничего не сохраняет.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+async function checkEmailGate(email: string, meId: string): Promise<'ok' | 'bad_email' | 'email_not_allowed' | 'email_taken'> {
+  if (!EMAIL_RE.test(email)) return 'bad_email'
+  const emailNorm = email.toLowerCase()
+  const allow = await loadAllowlist()
+  // Строго: почты нет в базе допуска → не пускаем (в том числе если список пуст).
+  if (!allow.includes(emailNorm)) return 'email_not_allowed'
+  const owner = await store.emailOwner(emailNorm, meId)
+  if (owner) return 'email_taken'
+  return 'ok'
+}
+app.post('/api/profile/check-email', ah(async (req, res) => {
+  const user = resolveUser(req)
+  if (!user) return res.status(401).json({ ok: false, error: 'Unauthorized' })
+  const email = String((req.body ?? {}).email ?? '').trim().slice(0, 200)
+  const gate = await checkEmailGate(email, String(user.id))
+  if (gate !== 'ok') return res.status(gate === 'email_not_allowed' ? 403 : gate === 'email_taken' ? 409 : 400).json({ ok: false, error: gate })
+  res.json({ ok: true })
+}))
+
+// Регистрация (гейт входа): онбординг в мини-аппе, пошаговый опрос. Обязательны имя,
+// фамилия, корректная почта из списка допуска; остальное (опрос, приватность) — по
+// списку EDITABLE_FIELDS через sanitizePatch. Ставим registeredAt и отдаём персональную
+// ссылку-заявку в чат клуба (бот одобряет её автоматически — см. handleJoinRequest).
 app.post('/api/profile/register', ah(async (req, res) => {
   const user = resolveUser(req)
   if (!user) return res.status(401).json({ ok: false, error: 'Unauthorized' })
-  const b = (req.body ?? {}) as { firstName?: string; lastName?: string; email?: string; avatar?: string }
+  const b = (req.body ?? {}) as { firstName?: string; lastName?: string; email?: string }
   const firstName = String(b.firstName ?? '').trim().slice(0, 100)
   const lastName = String(b.lastName ?? '').trim().slice(0, 100)
   const email = String(b.email ?? '').trim().slice(0, 200)
   if (!firstName || !lastName) return res.status(400).json({ ok: false, error: 'name_required' })
-  if (!EMAIL_RE.test(email)) return res.status(400).json({ ok: false, error: 'bad_email' })
-
-  // Гейт входа по почте: (1) почта должна быть в списке допуска (если он задан);
-  // (2) почта не должна быть уже занята ДРУГИМ аккаунтом.
-  const emailNorm = email.toLowerCase()
-  const allow = await loadAllowlist()
-  if (allow.length && !allow.includes(emailNorm)) {
-    return res.status(403).json({ ok: false, error: 'email_not_allowed' })
+  // Дата рождения обязательна (yyyy-mm-dd): по ней бот поздравляет с днём рождения.
+  const birthDate = String((req.body as { birthDate?: unknown })?.birthDate ?? '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || isNaN(Date.parse(birthDate)) || birthDate < '1930-01-01' || Date.parse(birthDate) > Date.now()) {
+    return res.status(400).json({ ok: false, error: 'birth_required' })
   }
   const meId = String(user.id)
-  // Лёгкий гейт (без вытягивания всей таблицы с аватарами): ищем владельца почты.
-  const owner = await store.emailOwner(emailNorm, meId)
-  if (owner) return res.status(409).json({ ok: false, error: 'email_taken' })
+  const gate = await checkEmailGate(email, meId)
+  if (gate !== 'ok') return res.status(gate === 'email_not_allowed' ? 403 : gate === 'email_taken' ? 409 : 400).json({ ok: false, error: gate })
 
-  const patch: Partial<Profile> = { firstName, lastName, email, registeredAt: Date.now() }
-  if (typeof b.avatar === 'string' && b.avatar) patch.avatar = b.avatar.slice(0, 3_000_000)
-  const saved = await store.upsert(String(user.id), patch)
+  const patch: Partial<Profile> = { ...sanitizePatch(req.body), firstName, lastName, email, registeredAt: Date.now() }
+  const saved = await store.upsert(meId, patch)
   const profile = withDefaults(user, saved)
   const total = (await getLevels()).length
-  res.json({ ok: true, profile, registered: true, unlock: computeUnlock(profile, total), access: computeAccess(profile) })
+  const chatLink = await createClubInviteLink(meId, `${firstName} ${lastName}`.trim())
+  res.json({ ok: true, profile, registered: true, chatLink, unlock: computeUnlock(profile, total), access: computeAccess(profile) })
+}))
+
+// ── Закрытие доступа по сроку ────────────────────────────────────────────────
+// Срок доступа истёк (accessUntil в прошлом) → API мини-аппа для этого пользователя закрыт
+// (403 access_expired). Исключения: админы, сам /api/profile/me (экран «Доступ закончился»),
+// онбординг и публичные эндпоинты. Короткий кэш, чтобы не читать БД на каждый запрос.
+const accessCache = new Map<string, { until: number | null; admin: boolean; at: number }>()
+const ACCESS_TTL_MS = 20_000
+const memberGuard: express.RequestHandler = async (req, res, next) => {
+  try {
+    const user = resolveUser(req)
+    if (!user) return next() // без авторизации — дальше обработает сам маршрут (401)
+    const id = String(user.id)
+    let c = accessCache.get(id)
+    if (!c || Date.now() - c.at > ACCESS_TTL_MS) {
+      const p = await store.get(id)
+      c = { until: p?.accessUntil ?? null, admin: isAdmin(user) || p?.isAdmin === true, at: Date.now() }
+      accessCache.set(id, c)
+    }
+    if (!c.admin && c.until !== null && c.until <= Date.now()) {
+      return res.status(403).json({ ok: false, error: 'access_expired', until: c.until })
+    }
+    next()
+  } catch (err) {
+    console.error('access guard error:', (err as Error).message)
+    next() // сбой проверки не должен ронять приложение — пропускаем
+  }
+}
+app.use(['/api/reviews', '/api/rating', '/api/profiles', '/api/profile', '/api/coffee', '/api/efir', '/api/buddy'], memberGuard)
+
+// ── Разборы сделок (экран «Подготовка к разбору») ────────────────────────────
+// Сохранение разбора в базе. Передан id своего прошлого разбора → перезаписываем его.
+app.post('/api/reviews', ah(async (req, res) => {
+  const user = resolveUser(req)
+  if (!user) return res.status(401).json({ ok: false, error: 'Unauthorized' })
+  const clean = sanitizeReview(req.body)
+  if ('error' in clean) return res.status(clean.error === 'attachments_too_large' ? 413 : 400).json({ ok: false, error: clean.error })
+  const meId = String(user.id)
+  const wantId = String((req.body as { id?: unknown })?.id ?? '')
+  const prev = wantId ? await reviewStore.get(wantId) : null
+  const now = Date.now()
+  const review: Review = prev && prev.userId === meId
+    ? { ...prev, deals: clean.deals, updatedAt: now, progress: 0 } // правка → начинаем отправку заново
+    : { id: crypto.randomUUID(), userId: meId, deals: clean.deals, createdAt: now, updatedAt: now }
+  await reviewStore.upsert(review)
+  res.json({ ok: true, id: review.id, sentAt: review.sentAt ?? null })
+}))
+
+// Отправка сохранённого разбора в основной чат клуба от имени бота (с подписью автора).
+app.post('/api/reviews/:id/send', ah(async (req, res) => {
+  const user = resolveUser(req)
+  if (!user) return res.status(401).json({ ok: false, error: 'Unauthorized' })
+  const review = await reviewStore.get(String(req.params.id))
+  if (!review || review.userId !== String(user.id)) return res.status(404).json({ ok: false, error: 'not_found' })
+  const p = await store.get(String(user.id))
+  const name = `${p?.firstName ?? user.first_name ?? ''} ${p?.lastName ?? user.last_name ?? ''}`.trim() || 'Резидент клуба'
+  const sent = await sendReviewToChat(review, { name, username: p?.username ?? user.username }, review.progress ?? 0)
+  if (!sent.ok) {
+    // Часть сделок уже в чате — запоминаем, чтобы повтор продолжил, а не дублировал.
+    review.progress = sent.done; await reviewStore.upsert(review)
+    return res.status(502).json({ ok: false, error: sent.error ?? 'send_failed', sentDeals: sent.done, totalDeals: review.deals.length })
+  }
+  review.progress = 0; review.sentAt = Date.now(); review.sentCount = (review.sentCount ?? 0) + 1
+  await reviewStore.upsert(review)
+  try { await rating.recordReport(review) } catch (e) { console.error('[rating] recordReport error:', (e as Error).message) } // баллы за отчёт
+  res.json({ ok: true, sentAt: review.sentAt })
+}))
+
+// ── Витрина клуба: рейтинг месяца и призы ────────────────────────────────────
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/
+app.get('/api/rating', ah(async (req, res) => {
+  const user = resolveUser(req)
+  if (!user) return res.status(401).json({ ok: false, error: 'Unauthorized' })
+  const cfg = await rating.loadRatingConfig()
+  const now = Date.now()
+  const cur = rating.monthKey(now)
+  const board = await rating.computeBoard(cur)
+  const meId = String(user.id)
+  const me = board.standings.find((s) => s.userId === meId) ?? null
+  const ranked = board.standings.filter((s) => s.rank !== null)
+  const top = ranked.slice(0, 10).map((s) => ({ rank: s.rank, name: s.name, avatar: s.avatar, total: s.total, parts: s.parts, isMe: s.userId === meId }))
+  const toNext = me && me.rank && me.rank > 1 ? Math.round((ranked[me.rank - 2].total - me.total) * 100) / 100 : null
+  const nextStart = rating.monthStartMs(rating.nextMonthKey(cur))
+  const last = (await rating.listResults(3)).filter((r) => r.month !== cur)
+  const history = me ? (await rating.userEvents(cur, meId, 20)).map((e) => ({ pts: e.pts, reason: e.reason, kind: e.kind, at: e.at })) : []
+  res.json({
+    ok: true, month: cur, title: rating.monthTitle(cur), daysLeft: Math.max(0, Math.ceil((nextStart - now) / 86_400_000)),
+    points: cfg.points, limits: cfg.limits, reactions: cfg.positiveReactions, prizes: cfg.prizes, participants: ranked.length,
+    top,
+    me: me ? { rank: me.rank, total: me.total, parts: me.parts, pct: me.pct, stats: me.stats, eligible: me.eligible, toNext } : null,
+    history,
+    last: last.map((r) => ({ month: r.month, title: rating.monthTitle(r.month), winners: r.winners.map((w) => ({ place: w.place, name: w.name, avatar: w.avatar, score: w.score, prize: w.prize.title })) })),
+  })
+}))
+
+// Админ: полная таблица месяца, итоги, настройки, ручные баллы, начисление и объявление.
+app.get('/api/admin/rating', ah(async (req, res) => {
+  if (!(await requireAdmin(req, res))) return
+  const month = MONTH_RE.test(String(req.query.month ?? '')) ? String(req.query.month) : rating.monthKey(Date.now())
+  const board = await rating.computeBoard(month, true)
+  res.json({ ok: true, month, standings: board.standings.filter((s) => s.total !== 0), result: await rating.getResult(month), config: await rating.loadRatingConfig() })
+}))
+app.get('/api/admin/rating/events', ah(async (req, res) => {
+  if (!(await requireAdmin(req, res))) return
+  const month = MONTH_RE.test(String(req.query.month ?? '')) ? String(req.query.month) : rating.monthKey(Date.now())
+  res.json({ ok: true, events: await rating.userEvents(month, String(req.query.userId ?? ''), 200) })
+}))
+app.post('/api/admin/rating/points', ah(async (req, res) => {
+  if (!(await requireAdmin(req, res))) return
+  const b = (req.body ?? {}) as { userId?: string; pts?: number; reason?: string }
+  if (!b.userId || typeof b.pts !== 'number' || !isFinite(b.pts) || Math.abs(b.pts) > 1000) return res.status(400).json({ ok: false, error: 'bad_input' })
+  res.json({ ok: true, event: await rating.addManualPoints(String(b.userId), b.pts, String(b.reason ?? '')) })
+}))
+app.put('/api/admin/rating/config', ah(async (req, res) => {
+  if (!(await requireAdmin(req, res))) return
+  res.json({ ok: true, config: await rating.saveRatingConfig(req.body) })
+}))
+app.post('/api/admin/rating/finalize', ah(async (req, res) => {
+  if (!(await requireAdmin(req, res))) return
+  const b = (req.body ?? {}) as { month?: string; force?: boolean }
+  if (!MONTH_RE.test(String(b.month ?? ''))) return res.status(400).json({ ok: false, error: 'bad_month' })
+  res.json({ ok: true, result: await rating.finalizeMonth(String(b.month), b.force === true) })
+}))
+app.post('/api/admin/rating/award', ah(async (req, res) => {
+  if (!(await requireAdmin(req, res))) return
+  const month = String((req.body as { month?: string })?.month ?? '')
+  if (!MONTH_RE.test(month)) return res.status(400).json({ ok: false, error: 'bad_month' })
+  const result = await rating.awardMonth(month)
+  if (!result) return res.status(404).json({ ok: false, error: 'not_finalized' })
+  res.json({ ok: true, result })
+}))
+app.post('/api/admin/rating/announce', ah(async (req, res) => {
+  if (!(await requireAdmin(req, res))) return
+  const month = String((req.body as { month?: string })?.month ?? '')
+  const result = MONTH_RE.test(month) ? await rating.getResult(month) : null
+  if (!result) return res.status(404).json({ ok: false, error: 'not_finalized' })
+  const sent = await sendClubChatMessage(rating.announcementText(result))
+  if (!sent.ok) return res.status(502).json({ ok: false, error: sent.error })
+  await store.upsert(`__rres:${month}`, { announcedAt: Date.now() } as unknown as Partial<Profile>)
+  res.json({ ok: true })
 }))
 
 // ── Просмотр профилей других участников (общая база) ──────────────────────────
@@ -581,6 +827,8 @@ app.get('/api/coffee/candidates', ah(async (req, res) => {
   const byId = new Map(all.map((p) => [p.userId, p]))
   const me = await pruneExpiredRequests(await store.get(meId), byId)
   const requested = new Set<string>([...(me?.coffeeLikes ?? []), meId])
+  const myBuddy = buddyOf(me, monthKey()) // бадди месяца уже знаком — в колоду не кладём
+  if (myBuddy) requested.add(myBuddy)
   const total = (await getLevels()).length
   const cands = all
     // не запрошенные мной И не приславшие запрос мне (входящие — в отдельной вкладке)
@@ -1046,7 +1294,11 @@ app.post('/api/admin/channel/publish-custom', ah(async (req, res) => {
 // ── Бот: webhook (serverless) + установка вебхука ─────────────────────────────
 // Telegram шлёт сюда апдейты в webhook-режиме (Vercel). Отвечаем 200 быстро.
 app.post('/api/telegram/webhook', ah(async (req, res) => {
-  try { await handleUpdate(req.body ?? {}) } catch (e) { console.error('[bot] webhook:', (e as Error)?.message) }
+  // Секрет вебхука (Telegram шлёт его в заголовке X-Telegram-Bot-Api-Secret-Token): без него апдейт
+  // мог быть подделан, поэтому чат-активность для рейтинга считаем только при заданном секрете.
+  const secret = (process.env.TELEGRAM_WEBHOOK_SECRET ?? '').trim()
+  if (secret && !safeEqual(String(req.header('x-telegram-bot-api-secret-token') ?? ''), secret)) return res.status(401).json({ ok: false })
+  try { await handleUpdate(req.body ?? {}, Boolean(secret)) } catch (e) { console.error('[bot] webhook:', (e as Error)?.message) }
   res.json({ ok: true })
 }))
 
@@ -1066,7 +1318,8 @@ app.all('/api/cron/notify', ah(async (req, res) => {
   if (CRON_SECRET && !safeEqual(provided, CRON_SECRET)) return res.status(401).json({ ok: false, error: 'unauthorized' })
   await runDueNotifications()
   await flushFollowups() // разослать «дозревшие» отложенные вторые сообщения
-  res.json({ ok: true, ranAt: new Date().toISOString() })
+  const tick = await rating.ratingTick().catch((e) => { console.error('[rating] tick error:', e?.message ?? e); return null }) // снимок P&L и итоги прошлого месяца
+  res.json({ ok: true, ranAt: new Date().toISOString(), rating: tick })
 }))
 
 // Тестовое сообщение на указанный chat_id (проверка бота). Опц. buttonText/buttonUrl —
@@ -1203,44 +1456,54 @@ function monthKey(d = new Date()): string {
 }
 
 // Текущий бадди месяца (если уже выбран)
+// ── Бадди на месяц: ОДНА взаимная пара (A↔B), выбирается один раз за месяц ──────
+// Кого выбрали — тот сразу видит своего бадди (у обоих записан один и тот же месяц).
+const buddyOf = (p: Profile | null | undefined, month: string) => (p?.buddy && p.buddy.month === month ? p.buddy.userId : '')
+const buddyEligible = (p: Profile, now: number) =>
+  Boolean(p.registeredAt) && p.showProfile !== false && (p.accessUntil == null || p.accessUntil > now)
+
+// Текущая пара пользователя. Старые односторонние выборы (до взаимности) достраиваем до пары,
+// если второй человек ещё свободен в этом месяце.
+async function currentBuddy(meId: string, month: string): Promise<Profile | null> {
+  const me = await store.get(meId)
+  const bid = buddyOf(me, month)
+  if (!bid) return null
+  const b = await store.get(bid)
+  if (!b || isReserved(b.userId)) return null
+  if (!buddyOf(b, month)) await store.upsert(b.userId, { buddy: { month, userId: meId } })
+  return b
+}
+
 app.get('/api/buddy', ah(async (req, res) => {
   const user = resolveUser(req)
   if (!user) return res.status(401).json({ ok: false, error: 'Unauthorized' })
-  const me = await store.get(String(user.id))
   const month = monthKey()
-  if (me?.buddy && me.buddy.month === month) {
-    const buddy = await store.get(me.buddy.userId)
-    return res.json({ ok: true, month, chosen: true, buddy: buddy ?? null })
-  }
-  res.json({ ok: true, month, chosen: false, buddy: null })
+  const buddy = await currentBuddy(String(user.id), month)
+  res.json({ ok: true, month, chosen: Boolean(buddy), buddy })
 }))
-
-// Выбрать бадди на текущий месяц. Раз в месяц: если уже выбран — вернуть его.
+// Найти бадди на месяц. Уже есть пара — возвращаем её (перевыбрать нельзя).
+// Иначе случайно из СВОБОДНЫХ резидентов и записываем пару обоим.
 app.post('/api/buddy', ah(async (req, res) => {
   const user = resolveUser(req)
   if (!user) return res.status(401).json({ ok: false, error: 'Unauthorized' })
   const meId = String(user.id)
-  const me = await store.get(meId)
   const month = monthKey()
-  if (me?.buddy && me.buddy.month === month) {
-    const buddy = await store.get(me.buddy.userId)
-    // Если выбранный ранее бадди ещё существует — возвращаем его. Если профиль
-    // пропал (удалён) — НЕ отдаём null, а перевыбираем ниже.
-    if (buddy && !isReserved(buddy.userId)) {
-      return res.json({ ok: true, month, alreadyChosen: true, buddy })
-    }
+  const have = await currentBuddy(meId, month)
+  if (have) return res.json({ ok: true, month, alreadyChosen: true, buddy: have })
+  const now = Date.now()
+  const free = onlyMembers(await store.list()).filter((p) => p.userId !== meId && buddyEligible(p, now) && !buddyOf(p, month))
+  // Свободных нет (все разбиты на пары) — ждём следующего свободного: он получит тебя.
+  if (!free.length) return res.json({ ok: true, month, alreadyChosen: false, buddy: null, waiting: true })
+  // Перебираем в случайном порядке и перепроверяем перед записью (защита от одновременного выбора).
+  for (const cand of free.sort(() => Math.random() - 0.5)) {
+    const fresh = await store.get(cand.userId)
+    if (!fresh || buddyOf(fresh, month)) continue
+    await store.upsert(meId, { buddy: { month, userId: cand.userId } })
+    await store.upsert(cand.userId, { buddy: { month, userId: meId } })
+    return res.json({ ok: true, month, alreadyChosen: false, buddy: fresh })
   }
-  // Кандидаты — все видимые зарегистрированные резиденты, кроме самого себя
-  const all = onlyMembers(await store.list())
-  const candidates = all.filter((p) => p.userId !== meId && p.showProfile !== false && p.registeredAt)
-  if (candidates.length === 0) {
-    return res.json({ ok: true, month, alreadyChosen: false, buddy: null, empty: true })
-  }
-  const pick = candidates[Math.floor(Math.random() * candidates.length)]
-  await store.upsert(meId, { buddy: { month, userId: pick.userId } })
-  res.json({ ok: true, month, alreadyChosen: false, buddy: pick })
+  res.json({ ok: true, month, alreadyChosen: false, buddy: null, waiting: true })
 }))
-
 // Вкладка «Trade Journal» — тонкий проксирующий слой поверх соседнего
 // проекта (см. server/src/tradejournal.ts). Тот же requireAdmin-гард, что и
 // у остальных /api/admin/* роутов; секрет к TradeJournal живёт только в

@@ -9,6 +9,10 @@ import { WELCOME_JPEG_BASE64 } from './welcomeAsset.ts'
 import { CLUBLINKS_JPEG_BASE64 } from './clubLinksAsset.ts'
 import { store } from './store.ts'
 import type { Profile } from './store.ts'
+import { REVIEW_SLOT_LABELS, REVIEW_SLOTS } from './reviewStore.ts'
+import { recordChatMessage, recordReaction } from './rating.ts'
+import type { ChatMsg, ReactionUpdate } from './rating.ts'
+import type { Review, ReviewDeal } from './reviewStore.ts'
 
 const BOT_TOKEN = process.env.BOT_TOKEN ?? ''
 const IS_VERCEL = Boolean(process.env.VERCEL) // на Vercel — webhook вместо polling
@@ -31,7 +35,12 @@ const CHANNEL_ID = (process.env.CHANNEL_ID ?? '').trim()
 // на прямую ссылку Mini App (t.me/<bot>/<app>, настраивается в BotFather) или https.
 const MINIAPP_LINK = (process.env.MINIAPP_LINK ?? '').trim()
 
-const TG = (method: string) => `https://api.telegram.org/bot${BOT_TOKEN}/${method}`
+// Основной ЧАТ клуба «APClub | Чат» (супергруппа с топиками; CHANNEL_ID выше — это КАНАЛ «APClub | Канал»).
+// Сюда уходят разборы сделок и по ссылке-заявке сюда же вступают после онбординга.
+const CLUB_CHAT_ID = (process.env.CLUB_CHAT_ID ?? '-1002437297030').trim()
+// Для локальных тестов можно подменить адрес Bot API (фейковый Telegram-сервер).
+const TG_API_BASE = (process.env.TELEGRAM_API_BASE ?? 'https://api.telegram.org').replace(/\/$/, '')
+const TG = (method: string) => `${TG_API_BASE}/bot${BOT_TOKEN}/${method}`
 const isHttps = (u: string) => /^https:\/\//i.test(u)
 
 const WELCOME = [
@@ -291,6 +300,7 @@ export interface QuizLead {
   source: string
   answers: { q: string; a: string }[]
   scores: { label: string; value: number }[]
+  kind?: string
 }
 export async function sendQuizLead(a: QuizLead): Promise<boolean> {
   const e = escapeHtml
@@ -314,12 +324,20 @@ export async function sendQuizLead(a: QuizLead): Promise<boolean> {
     : ''
 
   return sendLeadMessage(
-    `🤝 <b>Знакомство ЛК</b>\n\n` +
+    (a.kind === 'zoom-reg' ? `📝 <b>Zoom · регистрация</b>\n\n`
+      : a.kind === 'zoom-full' ? `🎯 <b>Zoom · регистрация + профайл</b>\n\n`
+      : a.kind === 'zak-pay' ? `💳 <b>Закулисье · переход к оплате</b>\n<b>Ответственный:</b> Денис (не Римма)\n\n`
+      : `🤝 <b>Знакомство ЛК</b>\n\n`) +
     `<b>Имя:</b> ${e(a.name)}\n` +
     contacts +
     (a.profile ? `\n<b>Профиль:</b> <i>${e(a.profile)}</i>` : '') +
     answers +
     scores +
+    (a.kind === 'zak-pay'
+      ? `\n\n<b>━━ Как разобрать (Денис) ━━</b>\n<blockquote>1. Проверь оплату в lava.top → «Продажи» (по email и сумме из строки «Тариф»: 197 USD, с промокодом AP27 — 149 USD).\n` +
+        `2. Оплатил — выдай доступ к Закулисью на 30 дней (кабинет + сканер) и отметь оплату в CRM у этого человека.\n` +
+        `3. Нет оплаты через 2–3 часа — напиши ему сам: «Видим, что вы начали оформление Закулисья — получилось оплатить? Если удобнее другим способом — подскажем».</blockquote>`
+      : '') +
     (a.source ? `\n\n<i>Источник: ${e(a.source)}</i>` : ''),
   )
 }
@@ -400,14 +418,21 @@ type ChatJoinRequest = {
 
 type Update = {
   update_id: number
-  message?: { chat?: { id: number }; text?: string }
+  message?: ChatMsg
   callback_query?: CallbackQuery
   chat_join_request?: ChatJoinRequest
+  message_reaction?: ReactionUpdate
 }
 
-// Авто-апрув заявки на вход в группу/канал.
+// Заявка на вход в чат клуба: одобряем ТОЛЬКО тех, кто прошёл онбординг в мини-аппе
+// (есть registeredAt). Раньше одобряли всех — через это в чат попадал спам.
 async function handleJoinRequest(req: ChatJoinRequest): Promise<void> {
   try {
+    const p = await store.get(String(req.from.id))
+    if (!p?.registeredAt) {
+      console.log(`[bot] join request ignored (not registered): user ${req.from.id} in chat ${req.chat.id}`)
+      return
+    }
     await fetch(TG('approveChatJoinRequest'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: req.chat.id, user_id: req.from.id }),
@@ -418,15 +443,47 @@ async function handleJoinRequest(req: ChatJoinRequest): Promise<void> {
   }
 }
 
+// Персональная ссылка-заявка в чат клуба для только что зарегистрированного.
+// Ссылка с заявкой (creates_join_request) → бот одобряет её автоматически (см. выше).
+export async function createClubInviteLink(userId: string, name: string): Promise<string | null> {
+  if (!BOT_TOKEN || !CLUB_CHAT_ID) return null
+  try {
+    const r = await fetch(TG('createChatInviteLink'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: CLUB_CHAT_ID, name: `${name} ${userId}`.slice(0, 32), creates_join_request: true }),
+    })
+    const d = (await r.json()) as { ok?: boolean; result?: { invite_link?: string } }
+    return d.ok && d.result?.invite_link ? d.result.invite_link : null
+  } catch (e) {
+    console.error('[bot] createChatInviteLink error:', (e as Error).message)
+    return null
+  }
+}
+
 // Обработка одного апдейта (общая для polling и webhook).
-export async function handleUpdate(u: Update): Promise<void> {
+// trusted=false — апдейт пришёл на webhook без проверенного секрета (мог быть подделан): рейтинг по нему не считаем.
+export async function handleUpdate(u: Update, trusted = true): Promise<void> {
   // Любой апдейт — повод разослать «дозревшие» отложенные вторые сообщения
   // (на serverless нет фонового таймера; вебхук — самый частый триггер).
   await flushFollowups()
   if (u.chat_join_request) { await handleJoinRequest(u.chat_join_request); return }
+  // Реакции в чате клуба → баллы пользы автору сообщения (бот должен быть админом чата).
+  if (u.message_reaction) {
+    if (trusted && String(u.message_reaction.chat?.id) === CLUB_CHAT_ID) {
+      try { await recordReaction(u.message_reaction) } catch (e) { console.error('[rating] reaction error:', (e as Error).message) }
+    }
+    return
+  }
   if (u.callback_query) { await handleCallback(u.callback_query); return }
   const chatId = u.message?.chat?.id
   if (!chatId) return
+  // Группы/чаты: приветствие там не шлём. Сообщения основного чата клуба идут в рейтинг активности.
+  if (u.message?.chat?.type && u.message.chat.type !== 'private') {
+    if (trusted && String(chatId) === CLUB_CHAT_ID) {
+      try { await recordChatMessage(u.message) } catch (e) { console.error('[rating] chat message error:', (e as Error).message) }
+    }
+    return
+  }
   // На /start и на любое сообщение показываем приветствие с входом.
   await sendWelcome(chatId)
   // И один раз ставим отложенное второе сообщение (канал + поддержка).
@@ -439,7 +496,7 @@ export async function setWebhook(url: string): Promise<{ ok: boolean; error?: st
   try {
     const r = await fetch(TG('setWebhook'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, allowed_updates: ['message', 'callback_query', 'chat_join_request'], drop_pending_updates: true }),
+      body: JSON.stringify({ url, allowed_updates: ['message', 'callback_query', 'chat_join_request', 'message_reaction'], drop_pending_updates: true, ...(process.env.TELEGRAM_WEBHOOK_SECRET ? { secret_token: process.env.TELEGRAM_WEBHOOK_SECRET.trim() } : {}) }),
     })
     const d = (await r.json().catch(() => ({}))) as { ok?: boolean; description?: string }
     return { ok: Boolean(d.ok), error: d.ok ? undefined : d.description }
@@ -455,7 +512,7 @@ async function pollLoop(): Promise<void> {
   let offset = 0
   while (running) {
     try {
-      const r = await fetch(TG('getUpdates') + `?timeout=30&offset=${offset}&allowed_updates=["message","callback_query","chat_join_request"]`)
+      const r = await fetch(TG('getUpdates') + `?timeout=30&offset=${offset}&allowed_updates=["message","callback_query","chat_join_request","message_reaction"]`)
       const data = (await r.json().catch(() => ({}))) as { ok?: boolean; result?: Update[]; description?: string }
       if (!data.ok) {
         // 409 Conflict — если параллельно запущен другой поллер/вебхук. Ждём и пробуем снова.
@@ -659,4 +716,127 @@ export function startBot(): void {
   running = true
   console.log(`🤖 Бот запущен (long-polling), приветствие — ${mode}`)
   pollLoop()
+}
+
+
+// ── Разбор сделки → основной чат клуба ───────────────────────────────────────
+const TG_TEXT_MAX = 3900 // лимит сообщения 4096; оставляем запас под HTML-теги
+
+function dealText(d: ReviewDeal, idx: number, total: number): string {
+  const e = escapeHtml
+  const line = '━━━━━━━━━━━━━━━'
+  const data = [
+    d.strategy && `Стратегия: ${e(d.strategy)}`, d.pair && `Пара: ${e(d.pair)}`, d.exchanges && `Биржи: ${e(d.exchanges)}`,
+    d.volume && `Объём: ${e(d.volume)}`, d.result && `Результат: ${e(d.result)}`, d.fees && `Комиссии: ${e(d.fees)}`,
+  ].filter(Boolean).join('\n')
+  const shots = REVIEW_SLOTS.filter((k) => d.images[k]).length
+  return (
+    (total > 1 ? `<b>Сделка ${idx + 1} из ${total}</b>\n` : '') +
+    `<b>${e(d.pair)}</b> · ${e(d.datetime || 'дата не указана')}\n${line}\n` +
+    `<b>① Данные</b>\n${data || '—'}\n${line}\n` +
+    `<b>② Как нашёл</b>\n${e(d.howFound) || '—'}\n${line}\n` +
+    `<b>③ Анализ</b>\n${e(d.analysis) || '—'}\n${line}\n` +
+    `<b>④ Вход / Выход</b>\n${e(d.entryExit) || '—'}\n${line}\n` +
+    `<b>⑤ Скриншоты:</b> ${shots || 'нет'}${d.files.length ? ` · файлов: ${d.files.length}` : ''}\n${line}\n` +
+    `<b>⑥ Выводы</b>\n${e(d.conclusions) || '—'}`
+  )
+}
+
+// Разбивка длинного текста на сообщения по границам строк.
+function chunkText(text: string): string[] {
+  const out: string[] = []
+  let cur = ''
+  for (const line of text.split('\n')) {
+    if ((cur + '\n' + line).length > TG_TEXT_MAX && cur) { out.push(cur); cur = line } else cur = cur ? cur + '\n' + line : line
+  }
+  if (cur) out.push(cur)
+  return out
+}
+
+function dataUrlToBlob(url: string, fallbackMime: string): Blob {
+  const m = /^data:([^;]+);base64,(.*)$/.exec(url)
+  return new Blob([Buffer.from(m?.[2] ?? '', 'base64')], { type: m?.[1] || fallbackMime })
+}
+
+type TgResult = { ok?: boolean; description?: string; parameters?: { retry_after?: number } }
+
+// Один вызов Bot API с повтором при лимите Telegram (429: в группе ≈20 сообщений в минуту).
+async function tgRetry(call: () => Promise<Response>): Promise<TgResult> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const j = (await (await call()).json()) as TgResult
+    const wait = j.parameters?.retry_after
+    if (!j.ok && wait && attempt < 2) { await new Promise((r) => setTimeout(r, Math.min(wait, 20) * 1000)); continue }
+    return j
+  }
+  return { ok: false, description: 'rate_limited' }
+}
+const tgJson = (method: string, payload: Record<string, unknown>) =>
+  tgRetry(() => fetch(TG(method), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }))
+const tgForm = (method: string, build: () => FormData) =>
+  tgRetry(() => fetch(TG(method), { method: 'POST', body: build() }))
+
+// Отправка разбора в основной чат. Сделки уходят по очереди; `startFrom` — с какой продолжить
+// (если прошлая отправка оборвалась на лимите/таймауте, повтор не дублирует уже отправленные).
+// Возвращает `done` — сколько сделок отправлено полностью.
+export async function sendReviewToChat(
+  review: Review, author: { name: string; username?: string }, startFrom = 0,
+): Promise<{ ok: boolean; error?: string; done: number }> {
+  if (!BOT_TOKEN || !CLUB_CHAT_ID) return { ok: false, error: 'no_chat', done: startFrom }
+  const e = escapeHtml
+  const who = `${e(author.name)}${author.username ? ` (@${e(author.username)})` : ''}`
+  const deadline = Date.now() + 24_000 // на Vercel функция живёт ≤30 с
+  let done = startFrom
+  try {
+    for (let i = startFrom; i < review.deals.length; i++) {
+      if (Date.now() > deadline) return { ok: false, error: 'timeout', done }
+      const d = review.deals[i]
+      const head = `📊 <b>Разбор сделки</b> — ${who}\n\n`
+      for (const part of chunkText(head + dealText(d, i, review.deals.length))) {
+        const j = await tgJson('sendMessage', { chat_id: CLUB_CHAT_ID, text: part, parse_mode: 'HTML', disable_web_page_preview: true })
+        if (!j.ok) return { ok: false, error: j.description || 'send_failed', done }
+      }
+      // Скриншоты — альбомом (до 10), подпись у каждого.
+      const shots = REVIEW_SLOTS.filter((k) => d.images[k])
+      if (shots.length === 1) {
+        const j = await tgForm('sendPhoto', () => {
+          const f = new FormData()
+          f.append('chat_id', CLUB_CHAT_ID); f.append('caption', REVIEW_SLOT_LABELS[shots[0]])
+          f.append('photo', dataUrlToBlob(d.images[shots[0]], 'image/jpeg'), `${shots[0]}.jpg`)
+          return f
+        })
+        if (!j.ok) return { ok: false, error: j.description || 'photo_failed', done }
+      } else if (shots.length > 1) {
+        const j = await tgForm('sendMediaGroup', () => {
+          const f = new FormData()
+          f.append('chat_id', CLUB_CHAT_ID)
+          f.append('media', JSON.stringify(shots.map((k, n) => ({ type: 'photo', media: `attach://p${n}`, caption: REVIEW_SLOT_LABELS[k] }))))
+          shots.forEach((k, n) => f.append(`p${n}`, dataUrlToBlob(d.images[k], 'image/jpeg'), `${k}.jpg`))
+          return f
+        })
+        if (!j.ok) return { ok: false, error: j.description || 'album_failed', done }
+      }
+      // Дополнительные файлы — документами.
+      for (const file of d.files) {
+        const j = await tgForm('sendDocument', () => {
+          const f = new FormData()
+          f.append('chat_id', CLUB_CHAT_ID); f.append('caption', `📎 ${file.name}`)
+          f.append('document', dataUrlToBlob(file.data, file.mime), file.name)
+          return f
+        })
+        if (!j.ok) return { ok: false, error: j.description || 'document_failed', done }
+      }
+      done = i + 1
+    }
+    return { ok: true, done }
+  } catch (err) {
+    console.error('[bot] sendReviewToChat error:', (err as Error).message)
+    return { ok: false, error: 'send_failed', done }
+  }
+}
+
+// Произвольное сообщение (HTML) в основной чат клуба — например, «Итоги месяца».
+export async function sendClubChatMessage(text: string): Promise<{ ok: boolean; error?: string }> {
+  if (!BOT_TOKEN || !CLUB_CHAT_ID) return { ok: false, error: 'no_chat' }
+  const j = await tgJson('sendMessage', { chat_id: CLUB_CHAT_ID, text, parse_mode: 'HTML', disable_web_page_preview: true })
+  return j.ok ? { ok: true } : { ok: false, error: j.description || 'send_failed' }
 }

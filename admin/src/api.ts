@@ -569,3 +569,34 @@ export async function replaceTjConnectionCredentials(id: string, credentials: Re
   if (r.status === 401) throw new Error('unauth')
   if (!r.ok) throw new Error(`Не удалось обновить ключ (${r.status})`)
 }
+
+// ── Рейтинг месяца (Витрина клуба) ──────────────────────────────────────────
+export type RatingPrize = { place: 1 | 2 | 3; title: string; clubMonths: number; arbixMonths: number }
+export type TopicKind = 'flood' | 'links' | 'calls' | 'off'
+export type RatingConfig = {
+  points: { flood: { thanks: number; reaction: number }; links: { thanks: number; reaction: number }; calls: { thanks: number; reaction: number }; report: number; activity: number }
+  limits: Record<string, number>
+  positiveReactions: string[]
+  topics: Record<string, { name?: string; kind: TopicKind }>
+  prizes: RatingPrize[]
+}
+export type RatingRow = { userId: string; name: string; total: number; rank: number | null; eligible: boolean; parts: { help: number; reports: number; activity: number }; stats: { thanks: number; reactions: number; deals: number } }
+export type RatingWinner = { place: number; userId: string; name: string; score: number; prize: RatingPrize; note?: string }
+export type RatingResult = { month: string; winners: RatingWinner[]; finalizedAt: number; awardedAt?: number; announcedAt?: number }
+export type AdminRating = { month: string; standings: RatingRow[]; result: RatingResult | null; config: RatingConfig }
+export type RatingEvent = { id: string; pts: number; reason: string; kind: string; fromId?: string; at: number }
+
+async function ratingCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const r = await fetch(`${API_BASE}${path}`, { method, headers: headers(), body: body === undefined ? undefined : JSON.stringify(body) })
+  if (r.status === 401) throw new Error('unauth')
+  const d = await r.json().catch(() => ({}))
+  if (!r.ok || d.ok === false) throw new Error(d.error || `Ошибка ${r.status}`)
+  return d as T
+}
+export const getAdminRating = (month?: string) => ratingCall<AdminRating & { ok: true }>('GET', `/api/admin/rating${month ? `?month=${month}` : ''}`)
+export const saveRatingConfig = (config: Partial<RatingConfig>) => ratingCall<{ config: RatingConfig }>('PUT', '/api/admin/rating/config', config)
+export const finalizeRating = (month: string, force = false) => ratingCall<{ result: RatingResult }>('POST', '/api/admin/rating/finalize', { month, force })
+export const awardRating = (month: string) => ratingCall<{ result: RatingResult }>('POST', '/api/admin/rating/award', { month })
+export const announceRating = (month: string) => ratingCall<{ ok: true }>('POST', '/api/admin/rating/announce', { month })
+export const getRatingEvents = (month: string, userId: string) => ratingCall<{ events: RatingEvent[] }>('GET', `/api/admin/rating/events?month=${month}&userId=${encodeURIComponent(userId)}`)
+export const addRatingPoints = (userId: string, pts: number, reason: string) => ratingCall<{ ok: true }>('POST', '/api/admin/rating/points', { userId, pts, reason })
